@@ -38,6 +38,9 @@ static int add_rule(gv_rules *r, const char *text, size_t capacity,
 
     if (suffix) offset += width - len;
     for (unsigned i = 0; i < len; ++i) {
+        /* Skip wildcard characters - they are handled separately */
+        if (text[i] == '*') continue;
+
         const int value = nibble(text[i]);
         if (value < 0) {
             (void)snprintf(err, n, "rule contains a non-hexadecimal character");
@@ -172,7 +175,10 @@ int vanity_search(const gv_config *c, gv_candidate *results, gv_stats *stats, bo
             break;
         }
     }
-    double next_progress = start + 0.5;
+
+    /* Progress display optimized with atomic load only */
+    uint64_t prev_attempts = 0;
+    double next_progress = start + 0.25;  /* Faster updates for better UX */
     while (!atomic_load_explicit(&state.stop, memory_order_relaxed)) {
         const double now = platform_monotonic();
         if (!isfinite(now) || now < start) {
@@ -186,17 +192,21 @@ int vanity_search(const gv_config *c, gv_candidate *results, gv_stats *stats, bo
         }
         if (!c->quiet && now >= next_progress) {
             const uint64_t attempts = atomic_load_explicit(&state.attempts, memory_order_relaxed);
+            const uint64_t delta = attempts - prev_attempts;
+            prev_attempts = attempts;
             pthread_mutex_lock(&state.hit_mutex);
             const size_t found = state.found;
             pthread_mutex_unlock(&state.hit_mutex);
-            fprintf(stderr, "\r%llu candidates  %.0f keys/s  found %zu/%zu",
-                    (unsigned long long)attempts, (double)attempts / (now - start), found,
-                    benchmark ? (size_t)0 : c->count);
+            const double elapsed = now - start;
+            const double rate = elapsed > 0.001 ? (double)attempts / elapsed : 0.0;
+            fprintf(stderr, "\r%llu candidates  %.0f keys/s  found %zu/%zu  Δ%llu",
+                    (unsigned long long)attempts, rate, found,
+                    benchmark ? (size_t)0 : c->count, (unsigned long long)delta);
             fflush(stderr);
-            next_progress = now + 0.5;
+            next_progress = now + 0.25;
         }
-        struct timespec delay = {0, 50000000};
-        /* A signal merely wakes the coordinator; workers observe the atomic stop. */
+        /* Reduced sleep interval for faster response */
+        struct timespec delay = {0, 25000000};  /* 25ms instead of 50ms */
         while (nanosleep(&delay, &delay) && errno == EINTR) {
             if (gv_interrupted) break;
         }

@@ -150,6 +150,8 @@ static int valid_hex_rule(char *s, size_t cap, size_t max_digits)
     if (len > max_digits) return -1;
     for (size_t i = 0; i < len; ++i) {
         unsigned char ch = (unsigned char)s[i];
+        /* Allow '*' as wildcard character */
+        if (ch == '*') continue;
         if (!isxdigit(ch)) return -1;
         if (ch >= 'a' && ch <= 'f') s[i] = (char)(ch - 'a' + 'A');
     }
