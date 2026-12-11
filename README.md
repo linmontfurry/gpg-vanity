@@ -1,0 +1,157 @@
+# gpg-vanity
+
+A C17 OpenPGP **v4** vanity key generator for macOS Apple Silicon and Linux
+x86_64/ARM64. Generates an Ed25519 signing/certification primary key and an
+optional Curve25519 encryption subkey. Designed for Git commits, tags and package
+signatures. Core search uses C and pthreads; no GnuPG subprocess runs per candidate.
+
+## Build
+
+Requires CMake 3.20+, a C17 compiler, OpenSSL 3+ development headers, and GnuPG 2.2+
+on PATH for independent verification. Git is needed for integration tests.
+
+```sh
+# macOS (Apple Clang)
+brew install cmake openssl@3 gnupg
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
+  -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+
+# Linux (GCC or Clang, distribution packages: cmake libssl-dev gnupg git)
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+
+# Makefile wrapper
+make test
+```
+
+`-DGV_NATIVE=ON` enables `-mcpu=apple-m2` on Apple ARM64, or `-march=native`
+on Linux. Use this only for binaries intended for the build machine. Release
+always enables `-O3`. `-DGV_METAL_PROBE=ON` builds a small Objective-C GPU device
+probe; all search code remains C. `-DGV_SANITIZE=ON` enables ASan/UBSan.
+
+## Usage
+
+```sh
+./build/gpg-vanity devices
+./build/gpg-vanity benchmark --threads 8 --duration 3
+
+./build/gpg-vanity generate --algorithm ed25519 \
+  --keyid-prefix 9855 --uid 'FurryStar <admin@furry.blue>' --count 1
+
+./build/gpg-vanity generate --keyid-suffix 9855 --uid 'Name <email>'
+./build/gpg-vanity generate --fingerprint-prefix 9855 --uid 'Name <email>'
+./build/gpg-vanity generate --fingerprint-suffix 9855555555555555 --uid 'Name <email>'
+
+./build/gpg-vanity generate --config examples/config.yaml --threads 4
+./build/gpg-vanity verify output/FULLFINGERPRINT-private.asc
+```
+
+The last 16-digit example is accepted but is computationally impractical: it
+needs about 2^64 candidates on average. Each distinct constrained hex digit
+multiplies expected work by 16. Overlapping rules are counted once. Four digits
+need about 65,536 candidates; eight need about 4.3 billion. Search is probabilistic
+and has no guaranteed completion time.
+
+Rules are case insensitive and combine with AND. Key ID prefix starts at digit
+25 of the 40-digit v4 fingerprint; Key ID suffix and fingerprint suffix share
+the same ending. Contradictory rules fail before searching. `--count` selects
+how many independent hits to generate. `--threads 0` uses detected logical CPUs,
+and `--batch-size 1..256` controls OS random-byte batching. Progress is written
+to stderr twice per second. Ctrl+C wipes pending secrets and exits with 130;
+an interrupted search does not export its pending results.
+
+Output defaults to `./output/FULLFINGERPRINT-public.asc` and
+`FULLFINGERPRINT-private.asc`. Existing files and symlinks are never replaced.
+Private files have mode 0600 and public files 0644. Use `--output DIR`,
+`--no-armor` for binary `.pgp` files, and `--encryption-subkey` for cv25519.
+The parent of a new output directory must already exist.
+
+## Secret protection and verification
+
+By default the program asks twice on `/dev/tty` for an export passphrase.
+For automation, supply one line on an inherited descriptor with
+`--passphrase-fd 3`. Passphrases are never accepted in command arguments or YAML.
+`--unprotected` explicitly requests a plaintext **final** private export.
+Do not combine it with `--passphrase-fd`. No plaintext secret key is staged in
+a temporary file or temporary GnuPG keyring.
+
+Protected exports use OpenPGP iterated salted SHA-256 S2K (65,011,712 hashed
+octets), AES-256-CFB, and the secret-packet SHA-1 integrity checksum required
+by this interoperable legacy protection format. Use a strong passphrase.
+These are GnuPG-readable OpenPGP secret packets; no proprietary wrapper is used.
+
+Before writing each result, GnuPG independently imports **public** packets,
+checks the exact fingerprint, all UID self-certifications and subkey bindings,
+and verifies a detached possession proof signed in memory. It does not receive
+the secret seed or passphrase. `verify FILE` similarly checks the public part;
+it explicitly does **not** decrypt or validate secret packet protection. The
+integration suite separately imports protected secret exports into an isolated
+GnuPG home and tests Git commit/tag signatures and cv25519 decryption.
+
+```sh
+# Import the final key into your own persistent GnuPG home, then use full fingerprint
+gpg --import output/FULLFINGERPRINT-private.asc
+git config user.signingkey FULLFINGERPRINT
+git config commit.gpgsign true
+git commit -S -m 'Signed commit'
+git tag -s v1.0.0 -m 'Signed release'
+```
+
+Vanity text is cosmetic. Verify the full fingerprint when establishing identity;
+short or long Key IDs are not unique identities. RFC 9580 deprecates v4 and
+EdDSALegacy in favor of v6/new algorithm IDs. This project deliberately implements
+the requested GnuPG v4 compatibility format (algorithm 22), not v6.
+See [RFC 9580](https://www.rfc-editor.org/rfc/rfc9580.html).
+
+## Search correctness and performance
+
+Each candidate starts with a fresh 256-bit seed from `SecRandomCopyBytes`
+(macOS) or `getrandom` (Linux). The creation time is the actual wall-clock second
+after public-key generation. Backward clock movement aborts a worker. There is
+no timestamp sweep, fixed-entropy seed, predictable PRNG, scalar walk, or GPG key
+generation loop. UIDs and self-signatures do not affect a primary fingerprint.
+
+macOS uses Security for randomness, CommonCrypto for hashing/AES and OpenSSL's
+public C API for Ed25519/X25519, which public macOS C crypto APIs do not expose.
+Linux uses OpenSSL EVP. Stack buffers, compiled nibble masks, independent worker
+state and batched relaxed atomic counters keep the normal search path free of
+application mutexes. OpenSSL still allocates its internal key objects.
+
+`benchmark` measures **complete candidates** separately from SHA-1-only work.
+GPU timestamp hash rates are not comparable to this fresh-key workload. Metal
+search is intentionally unavailable: no correct end-to-end implementation has
+demonstrated a benefit. `metal/search.metal` documents the extension point;
+it is not a working kernel. No unmeasured custom SIMD is enabled.
+
+Measured local results, build details and limits are in
+[docs/VALIDATION.md](docs/VALIDATION.md). The algorithm rationale is in
+[docs/SEARCH-DESIGN.md](docs/SEARCH-DESIGN.md), prior work in
+[docs/PRIOR-ART.md](docs/PRIOR-ART.md), and the supported strict YAML subset in
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+## Tests and releases
+
+The seven CTest suites cover RFC v4 fingerprint and Ed25519 signature vectors,
+SHA-1 vectors, Key ID extraction, matching and conflicting rules, independent
+single/multithread recomputation, CSPRNG API sanity/failure, NIST AES-CFB and S2K,
+MPI leading zeroes, armor corruption, strict config parsing, permissions,
+no-overwrite/symlink behavior, tampered certifications/bindings/proofs, protected
+GnuPG import, Git commit/tag signing, and subkey encryption roundtrip. CSPRNG
+sanity checks are not a proof of entropy; security comes from the OS interface.
+
+```sh
+make release
+# Or, after a successful Release build and test run:
+cd build && cpack
+```
+
+CPack creates a platform-specific tar archive containing `bin/gpg-vanity`.
+The binary dynamically depends on the installed OpenSSL library. It is not a
+standalone universal binary or a signed/notarized installer. Linux builds are
+provided in CI; local validation on this machine is macOS M2 only.
+
+MIT licensed. This is a new implementation and has not undergone an external
+cryptographic security audit.

@@ -1,0 +1,15 @@
+algorithm: ed25519
+uid: "FurryStar <admin@furry.blue>"
+search:
+  keyid_prefix: "9855"
+  keyid_suffix: null
+  fingerprint_prefix: null
+  fingerprint_suffix: null
+  count: 1
+performance:
+  backend: auto
+  threads: 0
+  batch_size: 32
+output:
+  directory: "./output"
+  armor: true

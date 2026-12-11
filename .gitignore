@@ -1,0 +1,6 @@
+/build*/
+/output/
+/release/
+*.asc
+*.gpg
+*.sig
