@@ -12,13 +12,13 @@ on PATH for independent verification. Git is needed for integration tests.
 
 ```sh
 # macOS (Apple Clang)
-brew install cmake openssl@3 gnupg
+brew install cmake openssl@3 libsodium gnupg
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
   -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 
-# Linux (GCC or Clang, distribution packages: cmake libssl-dev gnupg git)
+# Linux (GCC or Clang, distribution packages: cmake libssl-dev libsodium-dev gnupg git)
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
@@ -29,7 +29,10 @@ make test
 
 `-DGV_NATIVE=ON` enables `-mcpu=apple-m2` on Apple ARM64, or `-march=native`
 on Linux. Use this only for binaries intended for the build machine. Release
-always enables `-O3`. `-DGV_METAL_PROBE=ON` builds a small Objective-C GPU device
+always enables `-O3` and link-time optimization when the toolchain supports it.
+If libsodium headers and a library are installed, CMake enables an optional
+direct seed-to-public-key backend with `-DGV_SODIUM=ON`. OpenSSL EVP remains the
+fallback. `-DGV_METAL_PROBE=ON` builds a small Objective-C GPU device
 probe; all search code remains C. `-DGV_SANITIZE=ON` enables ASan/UBSan.
 
 ## Usage
@@ -114,11 +117,12 @@ after public-key generation. Backward clock movement aborts a worker. There is
 no timestamp sweep, fixed-entropy seed, predictable PRNG, scalar walk, or GPG key
 generation loop. UIDs and self-signatures do not affect a primary fingerprint.
 
-macOS uses Security for randomness, CommonCrypto for hashing/AES and OpenSSL's
-public C API for Ed25519/X25519, which public macOS C crypto APIs do not expose.
-Linux uses OpenSSL EVP. Stack buffers, compiled nibble masks, independent worker
-state and batched relaxed atomic counters keep the normal search path free of
-application mutexes. OpenSSL still allocates its internal key objects.
+macOS uses Security for randomness, CommonCrypto for hashing/AES, and libsodium
+for Ed25519/X25519 when installed. OpenSSL EVP is the portable fallback because
+public macOS C crypto APIs do not expose these curves. Linux uses the same
+libsodium preference with OpenSSL fallback. Stack buffers, compiled nibble masks,
+independent worker state and batched relaxed atomic counters keep the normal
+search path free of application mutexes.
 
 `benchmark` measures **complete candidates** separately from SHA-1-only work.
 GPU timestamp hash rates are not comparable to this fresh-key workload. Metal
@@ -150,8 +154,8 @@ cd build && cpack
 
 CPack creates a platform-specific tar archive containing `bin/gpg-vanity`.
 The binary dynamically depends on the installed OpenSSL library. It is not a
-standalone universal binary or a signed/notarized installer. Linux builds are
-provided in CI; local validation on this machine is macOS M2 only.
+standalone universal binary or a signed/notarized installer. CI has Linux
+x86_64 and ARM64 jobs. This workspace validation ran on macOS Apple Silicon.
 
 MIT licensed. This is a new implementation and has not undergone an external
 cryptographic security audit.

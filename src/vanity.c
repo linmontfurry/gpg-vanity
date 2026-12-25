@@ -30,17 +30,8 @@ static int add_rule(gv_rules *r, const char *text, size_t capacity,
     }
     const unsigned len = (unsigned)(end - text);
 
-    /* Handle wildcard: '*' means match any repeated digit pattern of this length */
-    if (len == 1 && text[0] == '*') {
-        /* Wildcard doesn't contribute to nibble count - any value matches */
-        return 0;
-    }
-
     if (suffix) offset += width - len;
     for (unsigned i = 0; i < len; ++i) {
-        /* Skip wildcard characters - they are handled separately */
-        if (text[i] == '*') continue;
-
         const int value = nibble(text[i]);
         if (value < 0) {
             (void)snprintf(err, n, "rule contains a non-hexadecimal character");
@@ -77,15 +68,6 @@ int rules_compile(const gv_config *c, gv_rules *r, char *err, size_t n)
         return -1;
     }
 
-    /* Count wildcard nibbles (from fingerprint_suffix wildcard only) */
-    unsigned wildcard_count = 0;
-    for (size_t i = 0; i < strlen(c->fingerprint_suffix); i++) {
-        if (c->fingerprint_suffix[i] == '*') {
-            wildcard_count++;
-        }
-    }
-    r->wildcard_nibbles = wildcard_count;
-
     return 0;
 }
 
@@ -94,35 +76,6 @@ bool rules_match(const gv_rules *r, const uint8_t fingerprint[20])
     /* Public data: early rejection avoids formatting any hexadecimal strings. */
     for (size_t i = 0; i < 20; ++i)
         if ((fingerprint[i] & r->mask[i]) != r->value[i]) return false;
-    return true;
-}
-
-/* Check if fingerprint ends with N repeated identical hex digits (for wildcard matching) */
-bool rules_match_wildcard(const gv_rules *r, const uint8_t fingerprint[20], unsigned wildcard_digits)
-{
-    /* First check the non-wildcard constraints */
-    if (!rules_match(r, fingerprint)) return false;
-
-    /* If no wildcard, we're done */
-    if (wildcard_digits == 0) return true;
-
-    /* Get the last N nibbles of the fingerprint */
-    unsigned offset = 0;
-    if (wildcard_digits > 1) offset = (wildcard_digits - 1) / 2;
-    unsigned start_byte = 20 - 1 - offset;
-    unsigned start_bit = ((wildcard_digits - 1) & 1) ? 0 : 4;
-
-    /* Extract the first repeated digit value from fingerprint */
-    uint8_t first_digit = (fingerprint[start_byte] >> start_bit) & 15;
-
-    /* Check all wildcard positions have the same digit */
-    for (unsigned i = 0; i < wildcard_digits; ++i) {
-        unsigned byte_idx = 20 - 1 - i/2;
-        unsigned bit_shift = (i & 1) ? 0 : 4;
-        uint8_t digit = (fingerprint[byte_idx] >> bit_shift) & 15;
-        if (digit != first_digit) return false;
-    }
-
     return true;
 }
 

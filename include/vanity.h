@@ -4,13 +4,16 @@
 #include "openpgp.h"
 #include <signal.h>
 #include <stdatomic.h>
+#ifdef _WIN32
+#include "pthread_fixes.h"
+#else
 #include <pthread.h>
-typedef struct { uint8_t mask[20], value[20]; unsigned nibbles, wildcard_nibbles; } gv_rules;
+#endif
+typedef struct { uint8_t mask[20], value[20]; unsigned nibbles; } gv_rules;
 typedef struct { uint64_t attempts; size_t found; double elapsed; } gv_stats;
 extern volatile sig_atomic_t gv_interrupted;
 int rules_compile(const gv_config *c, gv_rules *r, char *err, size_t n);
 bool rules_match(const gv_rules *r, const uint8_t fingerprint[20]);
-bool rules_match_wildcard(const gv_rules *r, const uint8_t fingerprint[20], unsigned wildcard_digits);
 int vanity_search(const gv_config *c, gv_candidate *results, gv_stats *stats, bool benchmark);
 /* Worker internals: configuration and rules are immutable after startup. */
 typedef struct {

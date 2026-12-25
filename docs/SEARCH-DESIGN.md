@@ -72,10 +72,12 @@ is applied in memory before writing an encrypted secret export.
 
 ## Optimization gates
 
-Start with native C17 + pthreads, CommonCrypto/Security on macOS, OpenSSL 3+
-on Linux; Ed25519 uses the public OpenSSL C API on both platforms because the
-macOS public C frameworks do not expose an Ed25519 primitive. No homemade ECC.
-Release uses -O3. Native architecture tuning is opt-in for portable binaries.
+Start with native C17 + pthreads, CommonCrypto/Security on macOS, and OpenSSL 3+
+on Linux. When libsodium is installed, its direct seed-to-public-key API is
+preferred for Ed25519 and X25519. OpenSSL's public EVP API remains the portable
+fallback because the macOS public C frameworks do not expose an Ed25519
+primitive. No homemade ECC. Release uses -O3 and LTO when supported. Native
+architecture tuning is opt-in for portable binaries.
 No hand-written SIMD is enabled without end-to-end evidence. Metal would need
 to accelerate fresh-key Ed25519 derivation as well as fingerprints. A timestamp
 SHA-1 kernel would measure a prohibited algorithm. Metal stays unavailable

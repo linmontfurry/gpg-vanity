@@ -5,15 +5,22 @@
 #include <openssl/evp.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef GV_HAVE_SODIUM
+#include <sodium.h>
+#endif
 #ifdef __APPLE__
 #include <CommonCrypto/CommonCryptor.h>
 #include <CommonCrypto/CommonDigest.h>
 #endif
 
 int crypto_init(void) {
+#ifdef GV_HAVE_SODIUM
+    if (sodium_init() < 0) return -1;
+#endif
     return OPENSSL_init_crypto(OPENSSL_INIT_LOAD_CRYPTO_STRINGS, NULL) == 1 ? 0 : -1;
 }
 
+#ifndef GV_HAVE_SODIUM
 static int public_from_seed(const char *algorithm, const uint8_t seed[32], uint8_t pub[32]) {
     EVP_PKEY *key = EVP_PKEY_new_raw_private_key_ex(NULL, algorithm, NULL, seed, 32);
     if (!key) return -1;
@@ -22,13 +29,39 @@ static int public_from_seed(const char *algorithm, const uint8_t seed[32], uint8
     EVP_PKEY_free(key);
     return ok ? 0 : -1;
 }
+#endif
 int crypto_ed25519_public(const uint8_t seed[32], uint8_t pub[32]) {
+#ifdef GV_HAVE_SODIUM
+    unsigned char expanded[crypto_hash_sha512_BYTES];
+    if (crypto_hash_sha512(expanded, seed, 32) != 0) return -1;
+    expanded[0] &= 248;
+    expanded[31] &= 127;
+    expanded[31] |= 64;
+    int rc = crypto_scalarmult_ed25519_base_noclamp(pub, expanded);
+    secure_wipe(expanded, sizeof(expanded));
+    return rc == 0 ? 0 : -1;
+#else
     return public_from_seed("ED25519", seed, pub);
+#endif
 }
 int crypto_x25519_public(const uint8_t secret[32], uint8_t pub[32]) {
+#ifdef GV_HAVE_SODIUM
+    return crypto_scalarmult_base(pub, secret) == 0 ? 0 : -1;
+#else
     return public_from_seed("X25519", secret, pub);
+#endif
 }
 int crypto_ed25519_sign(const uint8_t seed[32], const uint8_t *msg, size_t n, uint8_t sig[64]) {
+#ifdef GV_HAVE_SODIUM
+    unsigned char secret_key[crypto_sign_SECRETKEYBYTES];
+    unsigned char public_key[crypto_sign_PUBLICKEYBYTES];
+    unsigned long long signature_len = 0;
+    int rc = crypto_sign_seed_keypair(public_key, secret_key, seed);
+    if (!rc) rc = crypto_sign_detached(sig, &signature_len, msg, (unsigned long long)n, secret_key);
+    secure_wipe(public_key, sizeof(public_key));
+    secure_wipe(secret_key, sizeof(secret_key));
+    return rc == 0 && signature_len == 64 ? 0 : -1;
+#else
     EVP_PKEY *key = EVP_PKEY_new_raw_private_key_ex(NULL, "ED25519", NULL, seed, 32);
     EVP_MD_CTX *ctx = EVP_MD_CTX_new();
     size_t len = 64;
@@ -37,6 +70,7 @@ int crypto_ed25519_sign(const uint8_t seed[32], const uint8_t *msg, size_t n, ui
     EVP_MD_CTX_free(ctx);
     EVP_PKEY_free(key);
     return ok ? 0 : -1;
+#endif
 }
 
 void crypto_sha1(const void *data, size_t n, uint8_t out[20]) {
@@ -52,8 +86,11 @@ void crypto_sha1(const void *data, size_t n, uint8_t out[20]) {
     CC_SHA1_Final(out, &ctx);
 #else
     /* SHA1 is mandated by the OpenPGP v4 fingerprint format. */
+    static _Thread_local EVP_MD_CTX *ctx;
+    if (!ctx) ctx = EVP_MD_CTX_new();
     unsigned len = 0;
-    if (EVP_Digest(data, n, out, &len, EVP_sha1(), NULL) != 1 || len != 20) abort();
+    if (!ctx || EVP_DigestInit_ex(ctx, EVP_sha1(), NULL) != 1 ||
+        EVP_DigestUpdate(ctx, data, n) != 1 || EVP_DigestFinal_ex(ctx, out, &len) != 1 || len != 20) abort();
 #endif
 }
 void crypto_sha256(const void *data, size_t n, uint8_t out[32]) {
@@ -68,8 +105,11 @@ void crypto_sha256(const void *data, size_t n, uint8_t out[32]) {
     }
     CC_SHA256_Final(out, &ctx);
 #else
+    static _Thread_local EVP_MD_CTX *ctx;
+    if (!ctx) ctx = EVP_MD_CTX_new();
     unsigned len = 0;
-    if (EVP_Digest(data, n, out, &len, EVP_sha256(), NULL) != 1 || len != 32) abort();
+    if (!ctx || EVP_DigestInit_ex(ctx, EVP_sha256(), NULL) != 1 ||
+        EVP_DigestUpdate(ctx, data, n) != 1 || EVP_DigestFinal_ex(ctx, out, &len) != 1 || len != 32) abort();
 #endif
 }
 
@@ -126,8 +166,16 @@ int crypto_aes256_cfb(const uint8_t key[32], const uint8_t iv[16], const uint8_t
 }
 const char *crypto_provider(void) {
 #ifdef __APPLE__
+    #ifdef GV_HAVE_SODIUM
+    return "Security CSPRNG / CommonCrypto SHA/AES / libsodium Ed25519 / OpenSSL";
+    #else
     return "Security CSPRNG / CommonCrypto SHA/AES / OpenSSL Ed25519";
+    #endif
 #else
+    #ifdef GV_HAVE_SODIUM
+    return "getrandom / libsodium Ed25519 / OpenSSL 3+";
+    #else
     return "getrandom / OpenSSL 3+ EVP";
+    #endif
 #endif
 }

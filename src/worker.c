@@ -71,17 +71,13 @@ static FORCE_INLINE int match_fast_sse2(const uint8_t *fp, const uint8_t *mask, 
     __m128i Eq1 = _mm_cmpeq_epi8(And1, value1);
     uint32_t mask1_res = (uint32_t)_mm_movemask_epi8(Eq1);
 
-    /* Remaining 4 bytes */
-    __m128i fp2 = _mm_loadu_si128((const __m128i*)(fp + 16));
-    __m128i mask2 = _mm_loadu_si128((const __m128i*)(mask + 16));
-    __m128i value2 = _mm_loadu_si128((const __m128i*)(value + 16));
-
-    __m128i And2 = _mm_and_si128(fp2, mask2);
-    __m128i Eq2 = _mm_cmpeq_epi8(And2, value2);
-    uint32_t mask2_res = (uint32_t)_mm_movemask_epi8(Eq2);
-
-    /* Combine: all 20 bytes must match */
-    return (mask1_res == 0xFFFF) & ((mask2_res >> 4) == 0xF);
+    /* The fingerprint has 20 bytes. Do not issue a 16-byte load at fp+16,
+       which would read twelve bytes past the object on x86. */
+    if (mask1_res != 0xFFFF) return 0;
+    return ((fp[16] & mask[16]) == value[16]) &
+           ((fp[17] & mask[17]) == value[17]) &
+           ((fp[18] & mask[18]) == value[18]) &
+           ((fp[19] & mask[19]) == value[19]);
 }
 #endif
 
@@ -95,24 +91,19 @@ static FORCE_INLINE unsigned process_batch(
     const gv_config *config = state->config;
     uint8_t preimage[3 + PGP_ED25519_BODY_LEN];
     uint8_t pub[32];
-    uint32_t created;
     unsigned matches = 0;
 
     /* Initialize preimage header (same for all candidates in batch) */
     preimage[0] = 0x99;
     preimage[1] = 0;
     preimage[2] = PGP_ED25519_BODY_LEN;
+    preimage[3] = 4;
+    static const uint8_t params[14] = {22,9,0x2b,6,1,4,1,0xda,0x47,0x0f,1,1,7,0x40};
+    memcpy(preimage + 8, params, sizeof(params));
 
     /* Pre-compute mask and value for fast comparison */
     const uint8_t *r_mask = state->rules.mask;
     const uint8_t *r_value = state->rules.value;
-    const unsigned wildcard_nibbles = state->rules.wildcard_nibbles;
-
-#if (defined(__x86_64__) || defined(_M_X64)) && defined(__SSE2__)
-    const int use_sse2 = 1;
-#else
-    const int use_sse2 = 0;
-#endif
 
     for (unsigned i = 0; i < batch_size; i++) {
         /* Generate Ed25519 key pair */
@@ -122,29 +113,19 @@ static FORCE_INLINE unsigned process_batch(
             return matches;
         }
 
-        /* Get current time - only update if needed */
+        /* The v4 packet body contains the real creation second. */
         time_t now = time(NULL);
         if (now == (time_t)-1 || now < 0 || (uint64_t)now > UINT32_MAX) {
             fail_worker(state);
             *pending_out = *pending_out + (uint64_t)i + 1;
             return matches;
         }
-        created = (uint32_t)now;
-
-        /* Build public key body - unrolled for performance */
-        uint8_t body[PGP_ED25519_BODY_LEN];
-        body[0] = 4;
-        body[1] = (uint8_t)(created >> 24);
-        body[2] = (uint8_t)(created >> 16);
-        body[3] = (uint8_t)(created >> 8);
-        body[4] = (uint8_t)created;
-        /* Ed25519 parameters */
-        static const uint8_t params[14] = {22,9,0x2b,6,1,4,1,0xda,0x47,0x0f,1,1,7,0x40};
-        memcpy(body + 5, params, 14);
-        memcpy(body + 19, pub, 32);
-
-        /* Copy body to preimage */
-        memcpy(preimage + 3, body, PGP_ED25519_BODY_LEN);
+        uint32_t created = (uint32_t)now;
+        preimage[4] = (uint8_t)(created >> 24);
+        preimage[5] = (uint8_t)(created >> 16);
+        preimage[6] = (uint8_t)(created >> 8);
+        preimage[7] = (uint8_t)created;
+        memcpy(preimage + 22, pub, sizeof(pub));
 
         /* Compute SHA-1 fingerprint */
         uint8_t fingerprint[20];
@@ -155,61 +136,10 @@ static FORCE_INLINE unsigned process_batch(
         /* Check match */
         if (!state->benchmark) {
 #if (defined(__x86_64__) || defined(_M_X64)) && defined(__SSE2__)
-            if (use_sse2) {
-                if (!match_fast_sse2(fingerprint, r_mask, r_value)) continue;
-            } else
+            if (!match_fast_sse2(fingerprint, r_mask, r_value)) continue;
+#else
+            if (!match_fast(fingerprint, r_mask, r_value)) continue;
 #endif
-            {
-                if (!match_fast(fingerprint, r_mask, r_value)) continue;
-            }
-
-            /* Check wildcard if present */
-            if (wildcard_nibbles > 0) {
-                /* Verify repeated digit pattern - optimized version */
-                const unsigned offset = wildcard_nibbles - 1;
-                const unsigned start_byte = 20 - 1 - offset/2;
-                const unsigned start_bit = (offset & 1) ? 0 : 4;
-                const uint8_t first_digit = (fingerprint[start_byte] >> start_bit) & 15;
-
-                int all_same = 1;
-                /* Unroll the loop for small wildcard counts */
-                switch (wildcard_nibbles) {
-                    case 12:
-                        if (((fingerprint[19] >> 0) & 15) != first_digit) all_same = 0; break;
-                    case 11:
-                        if (((fingerprint[19] >> 0) & 15) != first_digit) all_same = 0; /* fall through */
-                    case 10:
-                        if (((fingerprint[18] >> 4) & 15) != first_digit) all_same = 0; break;
-                    case 9:
-                        if (((fingerprint[18] >> 4) & 15) != first_digit) all_same = 0; /* fall through */
-                    case 8:
-                        if (((fingerprint[18] >> 0) & 15) != first_digit) all_same = 0; break;
-                    case 7:
-                        if (((fingerprint[17] >> 4) & 15) != first_digit) all_same = 0; /* fall through */
-                    case 6:
-                        if (((fingerprint[17] >> 0) & 15) != first_digit) all_same = 0; break;
-                    case 5:
-                        if (((fingerprint[16] >> 4) & 15) != first_digit) all_same = 0; /* fall through */
-                    case 4:
-                        if (((fingerprint[16] >> 0) & 15) != first_digit) all_same = 0; break;
-                    case 3:
-                        if (((fingerprint[15] >> 4) & 15) != first_digit) all_same = 0; /* fall through */
-                    case 2:
-                        if (((fingerprint[15] >> 0) & 15) != first_digit) all_same = 0; break;
-                    default:
-                        /* Fallback for larger counts */
-                        for (unsigned j = 0; j < wildcard_nibbles; j++) {
-                            unsigned byte_idx = 20 - 1 - j/2;
-                            unsigned bit_shift = (j & 1) ? 0 : 4;
-                            if (((fingerprint[byte_idx] >> bit_shift) & 15) != first_digit) {
-                                all_same = 0;
-                                break;
-                            }
-                        }
-                        break;
-                }
-                if (!all_same) continue;
-            }
 
             /* Record hit */
             pthread_mutex_lock(&state->hit_mutex);

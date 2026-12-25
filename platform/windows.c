@@ -2,9 +2,11 @@
 #define WIN32_LEAN_AND_MEAN 1
 #include "platform.h"
 #include <windows.h>
+#include <bcrypt.h>
 #include <stdio.h>
 #include <process.h>
 #include <intrin.h>
+#include <limits.h>
 
 /* High-resolution performance counter */
 static double perf_counter_frequency = 0.0;
@@ -19,25 +21,15 @@ static void init_perf_counter(void) {
 }
 
 int platform_random(void *out, size_t n) {
-    /* Use Windows Cryptographic API for high-quality randomness */
-    HCRYPTPROV hProv = 0;
-    if (!CryptAcquireContextA(&hProv, NULL, NULL, PROV_RSA_FULL, CRYPT_VERIFYCONTEXT | CRYPT_SILENT)) {
-        return -1;
-    }
-
+    /* BCryptGenRandom uses the system-preferred CNG provider and avoids
+       acquiring a legacy provider for every worker batch. */
     unsigned char *p = (unsigned char *)out;
-    size_t remaining = n;
-    while (remaining > 0) {
-        DWORD chunk = remaining > 1048576 ? 1048576 : (DWORD)remaining;
-        if (!CryptGenRandom(hProv, chunk, p)) {
-            CryptReleaseContext(hProv, 0);
-            return -1;
-        }
+    while (n) {
+        ULONG chunk = n > ULONG_MAX ? ULONG_MAX : (ULONG)n;
+        if (BCryptGenRandom(NULL, p, chunk, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0) return -1;
         p += chunk;
-        remaining -= chunk;
+        n -= chunk;
     }
-
-    CryptReleaseContext(hProv, 0);
     return 0;
 }
 
