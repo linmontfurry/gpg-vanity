@@ -10,7 +10,7 @@ bundle="$work/gpg-vanity-macos-arm64"
 mkdir -p "$bundle/lib" "$bundle/licenses" "$(dirname "$archive")" "$work/check"
 install -m 755 "$binary" "$bundle/gpg-vanity"
 install -m 644 LICENSE "$bundle/licenses/gpg-vanity"
-lipo -verify_arch arm64 "$bundle/gpg-vanity"
+lipo "$bundle/gpg-vanity" -verify_arch arm64
 
 dependencies() {
     otool -L "$1" | sed -nE 's/^[[:space:]]+(.*) \(compatibility version .*$/\1/p'
