@@ -19,8 +19,20 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install OpenSSL and libsodium
-        run: '& "$env:VCPKG_ROOT\vcpkg.exe" install openssl:x64-windows libsodium:x64-windows'
+        shell: pwsh
+        run: |
+          if (-not $env:VCPKG_ROOT) { $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT }
+          if (-not $env:VCPKG_ROOT) { $env:VCPKG_ROOT = "C:\vcpkg" }
+          Write-Host "vcpkg root: $env:VCPKG_ROOT"
+          $baseline = git -C $env:VCPKG_ROOT rev-parse HEAD
+          @{
+            dependencies = @("openssl", "libsodium")
+            "builtin-baseline" = $baseline
+          } | ConvertTo-Json | Set-Content -Path vcpkg.json -Encoding ascii
+          & "$env:VCPKG_ROOT\vcpkg.exe" install --triplet x64-windows
+          "VCPKG_ROOT=$env:VCPKG_ROOT" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Configure
+        shell: pwsh
         run: cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
       - name: Build
         run: cmake --build build --config Release --parallel
