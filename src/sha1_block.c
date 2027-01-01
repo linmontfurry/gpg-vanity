@@ -7,6 +7,7 @@
 #define GV_SHA1_ARM 1
 #endif
 #if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+#include <cpuid.h>
 #include <immintrin.h>
 #define GV_SHA1_NI 1
 #endif
@@ -206,7 +207,10 @@ static int sha1_ni_enabled(void) {
         return atomic_load(&state) == 3;
     }
     int ok = 0;
-    if (__builtin_cpu_supports("sha")) {
+    unsigned int eax = 0, ebx = 0, ecx = 0, edx = 0;
+    /* Leaf 7, EBX bit 29. Clang rejects the "sha" feature string. */
+    int has_sha = __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx) && (ebx & (1u << 29)) != 0;
+    if (has_sha) {
         uint32_t block[16] = {0x99003304u, 0x53f35f0bu, 0x16092b06u, 0x010401dau};
         uint32_t a[5], b[5];
         iv(a); iv(b);

@@ -142,18 +142,24 @@ static size_t find_packet(const pgp_buffer *stream, size_t *position, unsigned w
     return 0;
 }
 
+static void write_temp(char path[40], const void *data, size_t len) {
+    /* mkstemp replaces the X's, so each call needs a fresh template. */
+    memcpy(path, "/tmp/gpg-vanity-openpgp-test-XXXXXX", sizeof("/tmp/gpg-vanity-openpgp-test-XXXXXX"));
+    int fd = mkstemp(path);
+    assert(fd >= 0);
+    FILE *f = fdopen(fd, "wb");
+    assert(f != NULL);
+    assert(fwrite(data, 1, len, f) == len);
+    assert(fclose(f) == 0);
+}
+
 static void armor_and_readback(const pgp_buffer *public_key, const uint8_t expected_fp[20])
 {
     char armor[30000]; size_t armor_len;
     assert(pgp_armor(public_key, false, armor, sizeof(armor), &armor_len) == 0);
     assert(armor_len < sizeof(armor));
-    char path[] = "/tmp/gpg-vanity-openpgp-test-XXXXXX";
-    int fd = mkstemp(path);
-    assert(fd >= 0);
-    FILE *f = fdopen(fd, "wb");
-    assert(f != NULL);
-    assert(fwrite(armor, 1, armor_len, f) == armor_len);
-    assert(fclose(f) == 0);
+    char path[40];
+    write_temp(path, armor, armor_len);
     pgp_buffer extracted;
     uint8_t fp[20];
     assert(pgp_read_public(path, &extracted, fp) == 0);
@@ -164,11 +170,7 @@ static void armor_and_readback(const pgp_buffer *public_key, const uint8_t expec
 
     /* CRC corruption and malformed/truncated armor must fail closed. */
     armor[armor_len / 2] = armor[armor_len / 2] == 'A' ? 'B' : 'A';
-    fd = mkstemp(path);
-    assert(fd >= 0);
-    f = fdopen(fd, "wb"); assert(f != NULL);
-    assert(fwrite(armor, 1, armor_len, f) == armor_len);
-    assert(fclose(f) == 0);
+    write_temp(path, armor, armor_len);
     assert(pgp_read_public(path, &extracted, fp) != 0);
     assert(unlink(path) == 0);
 
@@ -179,17 +181,11 @@ static void armor_and_readback(const pgp_buffer *public_key, const uint8_t expec
     memcpy(footer, mismatched_footer, sizeof(mismatched_footer) - 1);
     footer[sizeof(mismatched_footer) - 1] = '\n';
     ++armor_len;
-    fd = mkstemp(path); assert(fd >= 0);
-    f = fdopen(fd, "wb"); assert(f != NULL);
-    assert(fwrite(armor, 1, armor_len, f) == armor_len);
-    assert(fclose(f) == 0);
+    write_temp(path, armor, armor_len);
     assert(pgp_read_public(path, &extracted, fp) != 0);
     assert(unlink(path) == 0);
 
-    fd = mkstemp(path); assert(fd >= 0);
-    f = fdopen(fd, "wb"); assert(f != NULL);
-    assert(fwrite(public_key->data, 1, 1, f) == 1); /* Packet header without length. */
-    assert(fclose(f) == 0);
+    write_temp(path, public_key->data, 1); /* Packet header without length. */
     assert(pgp_read_public(path, &extracted, fp) != 0);
     assert(unlink(path) == 0);
 }
