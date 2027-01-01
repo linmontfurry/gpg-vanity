@@ -149,6 +149,7 @@ static FORCE_INLINE unsigned process_batch(
 #else
             if (!match_fast(fingerprint, r_mask, r_value)) continue;
 #endif
+            if (!rules_match(&state->rules, fingerprint)) continue;
 
             /* Record hit */
             pthread_mutex_lock(&state->hit_mutex);

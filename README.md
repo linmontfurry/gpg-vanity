@@ -52,7 +52,7 @@ enables ASan/UBSan.
 ./build/gpg-vanity generate --algorithm ed25519 \
   --keyid-prefix 9855 --uid 'FurryStar <admin@furry.blue>' --count 1
 
-./build/gpg-vanity generate --keyid-suffix 9855 --uid 'Name <email>'
+./build/gpg-vanity generate --keyid-suffix '************' --uid 'Name <email>'
 ./build/gpg-vanity generate --fingerprint-prefix 9855 --uid 'Name <email>'
 ./build/gpg-vanity generate --fingerprint-suffix 9855555555555555 --uid 'Name <email>'
 

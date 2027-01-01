@@ -32,15 +32,19 @@ static int add_rule(gv_rules *r, const char *text, size_t capacity,
 
     if (suffix) offset += width - len;
     for (unsigned i = 0; i < len; ++i) {
-        const int value = nibble(text[i]);
-        if (value < 0) {
-            (void)snprintf(err, n, "rule contains a non-hexadecimal character");
-            return -1;
-        }
         const unsigned pos = offset + i;
         const unsigned byte = pos / 2;
         const unsigned shift = (pos & 1U) ? 0U : 4U;
         const uint8_t mask = (uint8_t)(15U << shift);
+        if (text[i] == '*') {
+            r->star[byte] |= mask;
+            continue;
+        }
+        const int value = nibble(text[i]);
+        if (value < 0) {
+            (void)snprintf(err, n, "rule contains a character other than a hex digit or *");
+            return -1;
+        }
         const uint8_t bits = (uint8_t)((unsigned)value << shift);
         if ((r->mask[byte] & mask) && (r->value[byte] & mask) != bits) {
             (void)snprintf(err, n, "conflicting rules at fingerprint digit %u", pos + 1);
@@ -68,6 +72,18 @@ int rules_compile(const gv_config *c, gv_rules *r, char *err, size_t n)
         return -1;
     }
 
+    unsigned fixed = r->nibbles, star_only = 0;
+    int pinned = 0;
+    for (unsigned pos = 0; pos < 40; ++pos) {
+        const unsigned shift = (pos & 1U) ? 0U : 4U;
+        const uint8_t bit = (uint8_t)(15U << shift);
+        const int is_fixed = (r->mask[pos / 2] & bit) != 0;
+        const int is_star = (r->star[pos / 2] & bit) != 0;
+        if (is_star && is_fixed) pinned = 1;
+        if (is_star && !is_fixed) ++star_only;
+    }
+    /* The first free * can be any digit. Every later * must copy it. */
+    r->nibbles = fixed + star_only - (star_only && !pinned ? 1U : 0U);
     return 0;
 }
 
@@ -76,6 +92,17 @@ bool rules_match(const gv_rules *r, const uint8_t fingerprint[20])
     /* Public data: early rejection avoids formatting any hexadecimal strings. */
     for (size_t i = 0; i < 20; ++i)
         if ((fingerprint[i] & r->mask[i]) != r->value[i]) return false;
+    int have = 0;
+    unsigned digit = 0;
+    for (unsigned pos = 0; pos < 40; ++pos) {
+        const unsigned shift = (pos & 1U) ? 0U : 4U;
+        if (!(r->star[pos / 2] & (uint8_t)(15U << shift))) continue;
+        const unsigned d = (fingerprint[pos / 2] >> shift) & 15U;
+        if (!have) {
+            digit = d;
+            have = 1;
+        } else if (d != digit) return false;
+    }
     return true;
 }
 

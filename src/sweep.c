@@ -97,12 +97,12 @@ static void *sweep_worker(void *arg) {
             if (job->kind != GV_GPU_NONE) {
                 uint32_t cap = state->benchmark ? 0u : 32u;
                 if (gpu_sweep(job->kind, job->device, words, base, n, state->rules.mask,
-                              state->rules.value, hits, cap, &nh, &mix)) {
+                              state->rules.value, state->rules.star, hits, cap, &nh, &mix)) {
                     fail_sweep(state);
                     break;
                 }
             } else {
-                nh = sha1_sweep(words, base, n, state->rules.mask, state->rules.value, hits, 32, &mix);
+                nh = sha1_sweep(words, base, n, state->rules.mask, state->rules.value, state->rules.star, hits, 32, &mix);
             }
             atomic_fetch_xor_explicit(&state->mix, mix, memory_order_relaxed);
             atomic_fetch_add_explicit(&state->attempts, n, memory_order_relaxed);

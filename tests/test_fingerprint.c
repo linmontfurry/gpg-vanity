@@ -58,7 +58,7 @@ int main(void)
     uint32_t w16 = ((words[13] ^ words[8] ^ words[2] ^ words[0]) << 1) |
                    ((words[13] ^ words[8] ^ words[2] ^ words[0]) >> 31);
     assert(sched[16] == w16);
-    uint32_t found = sha1_sweep(words, 0x53f35f0bU + 40u, 80, full, expected, hits, 4, NULL);
+    uint32_t found = sha1_sweep(words, 0x53f35f0bU + 40u, 80, full, expected, NULL, hits, 4, NULL);
     assert(found == 1 && hits[0] == 0x53f35f0bU);
     uint8_t keyid[8];
     fingerprint_keyid(digest, keyid);

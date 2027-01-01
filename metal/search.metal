@@ -6,6 +6,27 @@ using namespace metal;
 
 static inline uint rotl(uint x, uint n) { return (x << n) | (x >> (32u - n)); }
 
+/* maskw[5..9] marks nibbles that must all be the same hex digit. */
+static bool gv_repeat(uint s0, uint s1, uint s2, uint s3, uint s4,
+                      uint m0, uint m1, uint m2, uint m3, uint m4) {
+    uint dig = 0;
+    bool have = false;
+    for (uint w = 0u; w < 5u; ++w) {
+        uint s = w == 0u ? s0 : w == 1u ? s1 : w == 2u ? s2 : w == 3u ? s3 : s4;
+        uint m = w == 0u ? m0 : w == 1u ? m1 : w == 2u ? m2 : w == 3u ? m3 : m4;
+        for (uint n = 0u; n < 8u; ++n) {
+            uint shift = 28u - 4u * n;
+            uint bit = 0xFu << shift;
+            if ((m & bit) != 0u) {
+                uint d = (s >> shift) & 0xFu;
+                if (!have) { dig = d; have = true; }
+                else if (d != dig) return false;
+            }
+        }
+    }
+    return true;
+}
+
 kernel void sweep_sha1(
     constant uint *sched [[buffer(0)]],
     constant uint *maskw [[buffer(1)]],
@@ -206,7 +227,8 @@ kernel void sweep_sha1(
     uint v0 = valuew[0], v1 = valuew[1], v2 = valuew[2], v3 = valuew[3], v4 = valuew[4];
     a += 0x67452301u; b += 0xEFCDAB89u; c += 0x98BADCFEu; d += 0x10325476u; e += 0xC3D2E1F0u;
     uint fold = a ^ b ^ c ^ d ^ e;
-    if (hit_cap && ((a & m0) == v0) && ((b & m1) == v1) && ((c & m2) == v2) && ((d & m3) == v3) && ((e & m4) == v4)) {
+    if (hit_cap && ((a & m0) == v0) && ((b & m1) == v1) && ((c & m2) == v2) && ((d & m3) == v3) && ((e & m4) == v4) &&
+        gv_repeat(a, b, c, d, e, maskw[5], maskw[6], maskw[7], maskw[8], maskw[9])) {
         uint idx = atomic_fetch_add_explicit(hit_n, 1u, memory_order_relaxed);
         if (idx < hit_cap) hit_ts[idx] = ts;
     }

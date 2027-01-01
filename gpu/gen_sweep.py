@@ -99,7 +99,7 @@ def metal():
         "    uint v0 = valuew[0], v1 = valuew[1], v2 = valuew[2], v3 = valuew[3], v4 = valuew[4];",
         f"    {a} += 0x67452301u; {b} += 0xEFCDAB89u; {c} += 0x98BADCFEu; {d} += 0x10325476u; {e} += 0xC3D2E1F0u;",
         f"    uint fold = {a} ^ {b} ^ {c} ^ {d} ^ {e};",
-        f"    if (hit_cap && (({a} & m0) == v0) && (({b} & m1) == v1) && (({c} & m2) == v2) && (({d} & m3) == v3) && (({e} & m4) == v4)) {{",
+        f"    if (hit_cap && (({a} & m0) == v0) && (({b} & m1) == v1) && (({c} & m2) == v2) && (({d} & m3) == v3) && (({e} & m4) == v4) && gv_repeat({a}, {b}, {c}, {d}, {e}, maskw[5], maskw[6], maskw[7], maskw[8], maskw[9])) {{",
         "        uint idx = atomic_fetch_add_explicit(hit_n, 1u, memory_order_relaxed);",
         "        if (idx < hit_cap) hit_ts[idx] = ts;",
         "    }",
@@ -164,7 +164,7 @@ def cl_kernel(lanes, cached):
         a, b, c, d, e = names[L]
         lines.append(f"    {a} += 0x67452301u; {b} += 0xEFCDAB89u; {c} += 0x98BADCFEu; {d} += 0x10325476u; {e} += 0xC3D2E1F0u;")
         folds.append(f"{a} ^ {b} ^ {c} ^ {d} ^ {e}")
-        lines.append(f"    if (origin + {L}u < count && hit_cap_local && (({a} & m0) == v0) && (({b} & m1) == v1) && (({c} & m2) == v2) && (({d} & m3) == v3) && (({e} & m4) == v4)) {{")
+        lines.append(f"    if (origin + {L}u < count && hit_cap_local && (({a} & m0) == v0) && (({b} & m1) == v1) && (({c} & m2) == v2) && (({d} & m3) == v3) && (({e} & m4) == v4) && gv_repeat({a}, {b}, {c}, {d}, {e}, maskw[5], maskw[6], maskw[7], maskw[8], maskw[9])) {{")
         lines.append("        unsigned int idx = (unsigned int)GV_ATOMIC_ADD(hit_n, 1u);")
         lines.append(f"        if (idx < hit_cap_local) hit_ts[idx] = ts{L};")
         lines.append("    }")
@@ -195,7 +195,7 @@ def glsl():
         "layout(local_size_x = 256) in;",
         "",
         "layout(set = 0, binding = 0) readonly buffer Sched { uint sched[80]; };",
-        "layout(set = 0, binding = 1) readonly buffer Mask { uint maskw[5]; };",
+        "layout(set = 0, binding = 1) readonly buffer Mask { uint maskw[10]; };",
         "layout(set = 0, binding = 2) readonly buffer Value { uint valuew[5]; };",
         "layout(set = 0, binding = 3) buffer Hits { uint hit_ts[]; };",
         "layout(set = 0, binding = 4) buffer Counter { uint hit_n; };",
@@ -241,7 +241,7 @@ def glsl():
         a, b, c, d, e = names[L]
         lines.append(f"    {a} += 0x67452301u; {b} += 0xEFCDAB89u; {c} += 0x98BADCFEu; {d} += 0x10325476u; {e} += 0xC3D2E1F0u;")
         folds.append(f"{a} ^ {b} ^ {c} ^ {d} ^ {e}")
-        lines.append(f"    if (origin + {L}u < pc.count && pc.hit_cap != 0u && (({a} & m0) == v0) && (({b} & m1) == v1) && (({c} & m2) == v2) && (({d} & m3) == v3) && (({e} & m4) == v4)) {{")
+        lines.append(f"    if (origin + {L}u < pc.count && pc.hit_cap != 0u && (({a} & m0) == v0) && (({b} & m1) == v1) && (({c} & m2) == v2) && (({d} & m3) == v3) && (({e} & m4) == v4) && gv_repeat({a}, {b}, {c}, {d}, {e}, maskw[5], maskw[6], maskw[7], maskw[8], maskw[9])) {{")
         lines.append("        uint idx = atomicAdd(hit_n, 1u);")
         lines.append(f"        if (idx < pc.hit_cap) hit_ts[idx] = ts{L};")
         lines.append("    }")

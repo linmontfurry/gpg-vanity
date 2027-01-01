@@ -333,7 +333,7 @@ int vulkan_init(void) {
         VkDeviceMemory mw, mm, mv, mh, mn;
         void *pw, *pm, *pv, *ph, *pn;
         VkBuffer bw, bm, bv, bh, bn;
-        if (vk_buffer(device, &mem, 80 * sizeof(uint32_t), &bw, &mw, &pw) || vk_buffer(device, &mem, 32, &bm, &mm, &pm) ||
+        if (vk_buffer(device, &mem, 80 * sizeof(uint32_t), &bw, &mw, &pw) || vk_buffer(device, &mem, 40, &bm, &mm, &pm) ||
             vk_buffer(device, &mem, 32, &bv, &mv, &pv) || vk_buffer(device, &mem, 128, &bh, &mh, &ph) ||
             vk_buffer(device, &mem, 4, &bn, &mn, &pn)) continue;
         dev->words = pw; dev->mask = pm; dev->value = pv; dev->hits = ph; dev->hit_n = pn;
@@ -365,7 +365,7 @@ int vulkan_init(void) {
         VkDescriptorSetAllocateInfo set_info = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, NULL, pool, 1, &set_layout};
         if (p_vkAllocateDescriptorSets(device, &set_info, &dev->set)) continue;
         VkBuffer buffers[5] = {bw, bm, bv, bh, bn};
-        VkDeviceSize sizes[5] = {80 * sizeof(uint32_t), 32, 32, 128, 4};
+        VkDeviceSize sizes[5] = {80 * sizeof(uint32_t), 40, 32, 128, 4};
         VkWriteDescriptorSet writes[5];
         VkDescriptorBufferInfo infos[5];
         for (uint32_t b = 0; b < 5; ++b) {
@@ -400,14 +400,18 @@ int vulkan_init(void) {
 }
 
 int vulkan_sweep(int device, const uint32_t words[16], uint32_t time_base, uint32_t count,
-                 const uint8_t mask[20], const uint8_t value[20],
+                 const uint8_t mask[20], const uint8_t value[20], const uint8_t *star,
                  uint32_t *hit_ts, uint32_t hit_cap, uint32_t *hit_count) {
     if (device < 0 || device >= vulkan_count || !count) return -1;
     vk_device *dev = &vk_devs[device];
-    uint32_t maskw[5], valuew[5];
+    static const uint8_t no_star[20];
+    if (!star) star = no_star;
+    uint32_t maskw[10], valuew[5];
     for (int i = 0; i < 5; ++i) {
         maskw[i] = ((uint32_t)mask[4 * i] << 24) | ((uint32_t)mask[4 * i + 1] << 16) |
                    ((uint32_t)mask[4 * i + 2] << 8) | mask[4 * i + 3];
+        maskw[i + 5] = ((uint32_t)star[4 * i] << 24) | ((uint32_t)star[4 * i + 1] << 16) |
+                       ((uint32_t)star[4 * i + 2] << 8) | star[4 * i + 3];
         valuew[i] = ((uint32_t)value[4 * i] << 24) | ((uint32_t)value[4 * i + 1] << 16) |
                     ((uint32_t)value[4 * i + 2] << 8) | value[4 * i + 3];
     }
@@ -415,7 +419,7 @@ int vulkan_sweep(int device, const uint32_t words[16], uint32_t time_base, uint3
     uint32_t sched[80];
     sha1_const_sched(words, sched);
     memcpy(dev->words, sched, sizeof(sched));
-    memcpy(dev->mask, maskw, 20);
+    memcpy(dev->mask, maskw, sizeof(maskw));
     memcpy(dev->value, valuew, 20);
     *dev->hit_n = 0;
     if (p_vkResetCommandPool(dev->device, dev->pool, 0)) return -1;

@@ -333,14 +333,36 @@ static void pack5(const uint8_t in[20], uint32_t out[5]) {
     }
 }
 
+static int repeat_words(const uint32_t state[5], const uint32_t star[5]) {
+    int have = 0;
+    uint32_t digit = 0;
+    for (int w = 0; w < 5; ++w) {
+        if (!star[w]) continue;
+        for (unsigned n = 0; n < 8; ++n) {
+            unsigned shift = 28u - 4u * n;
+            uint32_t bit = 0xFu << shift;
+            if (!(star[w] & bit)) continue;
+            uint32_t d = (state[w] >> shift) & 0xFu;
+            if (!have) {
+                digit = d;
+                have = 1;
+            } else if (d != digit) return 0;
+        }
+    }
+    return 1;
+}
+
 uint32_t sha1_sweep(const uint32_t words[16], uint32_t time_base, uint32_t count,
-                    const uint8_t mask[20], const uint8_t value[20],
+                    const uint8_t mask[20], const uint8_t value[20], const uint8_t *star,
                     uint32_t *hit_ts, uint32_t hit_cap, uint32_t *mix) {
+    static const uint8_t no_star[20];
+    if (!star) star = no_star;
     sha1_check_arm();
-    uint32_t block[16], maskw[5], valuew[5], folded = 0;
+    uint32_t block[16], maskw[5], valuew[5], starw[5], folded = 0;
     memcpy(block, words, sizeof(block));
     pack5(mask, maskw);
     pack5(value, valuew);
+    pack5(star, starw);
     uint32_t found = 0;
     for (uint32_t i = 0; i < count; ++i) {
         block[1] = time_base - i;
@@ -348,7 +370,7 @@ uint32_t sha1_sweep(const uint32_t words[16], uint32_t time_base, uint32_t count
         iv(state);
         sha1_compress(state, block);
         folded ^= state[0];
-        int ok = 1;
+        int ok = repeat_words(state, starw);
         for (int k = 0; k < 5; ++k) ok &= (state[k] & maskw[k]) == valuew[k];
         if (ok && hit_cap && found < hit_cap) hit_ts[found++] = block[1];
     }

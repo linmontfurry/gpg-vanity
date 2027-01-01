@@ -150,6 +150,7 @@ static int valid_hex_rule(char *s, size_t cap, size_t max_digits)
     if (len > max_digits) return -1;
     for (size_t i = 0; i < len; ++i) {
         unsigned char ch = (unsigned char)s[i];
+        if (ch == '*') continue;
         if (!isxdigit(ch)) return -1;
         if (ch >= 'a' && ch <= 'f') s[i] = (char)(ch - 'a' + 'A');
     }
@@ -410,7 +411,7 @@ int config_validate(gv_config *c, char *err, size_t n)
         valid_hex_rule(c->keyid_suffix, sizeof(c->keyid_suffix), 16) ||
         valid_hex_rule(c->fingerprint_prefix, sizeof(c->fingerprint_prefix), 40) ||
         valid_hex_rule(c->fingerprint_suffix, sizeof(c->fingerprint_suffix), 40)) {
-        set_error(err, n, 0, "vanity rules must contain hexadecimal digits within their field lengths"); return -1;
+        set_error(err, n, 0, "vanity rules must contain hexadecimal digits or * within their field lengths"); return -1;
     }
 
     /* Reject contradictory overlaps here so config validation is sufficient for CLI use. */
@@ -425,6 +426,7 @@ int config_validate(gv_config *c, char *err, size_t n)
         const unsigned len = (unsigned)strlen(rules[r]);
         const unsigned start = offsets[r] + (suffixes[r] ? widths[r] - len : 0);
         for (unsigned i = 0; i < len; ++i) {
+            if (rules[r][i] == '*') continue;
             const unsigned pos = start + i;
             const unsigned value = rules[r][i] <= '9' ? (unsigned)(rules[r][i] - '0') :
                                    (unsigned)(rules[r][i] - 'A' + 10);

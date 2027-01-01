@@ -121,11 +121,11 @@ extern int opencl_init(void);
 extern int opencl_count;
 extern char opencl_error[256];
 extern int opencl_sweep(int device, const uint32_t words[16], uint32_t time_base, uint32_t count,
-                        const uint8_t mask[20], const uint8_t value[20],
+                        const uint8_t mask[20], const uint8_t value[20], const uint8_t *star,
                         uint32_t *hit_ts, uint32_t hit_cap, uint32_t *hit_count);
 extern void opencl_print(void);
 extern int vulkan_sweep(int device, const uint32_t words[16], uint32_t time_base, uint32_t count,
-                        const uint8_t mask[20], const uint8_t value[20],
+                        const uint8_t mask[20], const uint8_t value[20], const uint8_t *star,
                         uint32_t *hit_ts, uint32_t hit_cap, uint32_t *hit_count);
 extern void vulkan_print(void);
 
@@ -245,7 +245,7 @@ static int cuda_init(void) {
         p_cuDeviceGetAttribute(&minor, 76, ordinal);
         if (major < 5) continue;
         if (cuda_compile(dev, major, minor)) continue;
-        if (p_cuMemAlloc(&dev->words, 80 * sizeof(uint32_t)) || p_cuMemAlloc(&dev->mask, 20) || p_cuMemAlloc(&dev->value, 20) ||
+        if (p_cuMemAlloc(&dev->words, 80 * sizeof(uint32_t)) || p_cuMemAlloc(&dev->mask, 40) || p_cuMemAlloc(&dev->value, 20) ||
             p_cuMemAlloc(&dev->hits, 128) || p_cuMemAlloc(&dev->hit_n, 4)) continue;
         p_cuDeviceGetName(dev->name, (int)sizeof(dev->name), ordinal);
         dev->name[sizeof(dev->name) - 1] = 0;
@@ -259,18 +259,21 @@ static int cuda_init(void) {
 }
 
 static int cuda_sweep(int device, const uint32_t words[16], uint32_t time_base, uint32_t count,
-                      const uint8_t mask[20], const uint8_t value[20],
+                      const uint8_t mask[20], const uint8_t value[20], const uint8_t *star,
                       uint32_t *hit_ts, uint32_t hit_cap, uint32_t *hit_count) {
     if (device < 0 || device >= cuda_count || !count) return -1;
     cuda_device *dev = &cuda_devs[device];
     if (p_cuCtxSetCurrent(dev->context)) return -1;
-    uint32_t maskw[5], valuew[5];
+    static const uint8_t no_star[20];
+    if (!star) star = no_star;
+    uint32_t maskw[10], valuew[5];
     pack5(mask, maskw);
+    pack5(star, maskw + 5);
     pack5(value, valuew);
     if (hit_cap > 32) hit_cap = 32;
     uint32_t sched[80];
     sha1_const_sched(words, sched);
-    if (p_cuMemcpyHtoD(dev->words, sched, sizeof(sched)) || p_cuMemcpyHtoD(dev->mask, maskw, 20) ||
+    if (p_cuMemcpyHtoD(dev->words, sched, sizeof(sched)) || p_cuMemcpyHtoD(dev->mask, maskw, sizeof(maskw)) ||
         p_cuMemcpyHtoD(dev->value, valuew, 20) || p_cuMemsetD8(dev->hit_n, 0, 4)) return -1;
     unsigned int threads = (count + 3u) / 4u;
     unsigned int block = 256;
@@ -303,7 +306,7 @@ static int gpu_self_test(gv_gpu_kind kind, int device) {
     pgp_fingerprint_words(pub, created, words);
     sha1_block64(words, fingerprint);
     memset(mask, 0xff, sizeof(mask));
-    if (gpu_sweep(kind, device, words, created + 8u, 16, mask, fingerprint, hits, 4, &n, NULL)) return -1;
+    if (gpu_sweep(kind, device, words, created + 8u, 16, mask, fingerprint, NULL, hits, 4, &n, NULL)) return -1;
     for (uint32_t i = 0; i < n; ++i) if (hits[i] == created) return 0;
     return -1;
 }
@@ -353,14 +356,14 @@ gv_gpu_kind gpu_select(const char *backend, int *devices, char *err, size_t err_
 }
 
 int gpu_sweep(gv_gpu_kind kind, int device, const uint32_t words[16], uint32_t time_base,
-              uint32_t count, const uint8_t mask[20], const uint8_t value[20],
+              uint32_t count, const uint8_t mask[20], const uint8_t value[20], const uint8_t *star,
               uint32_t *hit_ts, uint32_t hit_cap, uint32_t *hit_count, uint32_t *mix) {
     if (mix) *mix = 0;
     if (hit_count) *hit_count = 0;
-    if (kind == GV_GPU_METAL) return metal_sweep(words, time_base, count, mask, value, hit_ts, hit_cap, hit_count, mix);
-    if (kind == GV_GPU_CUDA) return cuda_sweep(device, words, time_base, count, mask, value, hit_ts, hit_cap, hit_count);
-    if (kind == GV_GPU_VULKAN) return vulkan_sweep(device, words, time_base, count, mask, value, hit_ts, hit_cap, hit_count);
-    if (kind == GV_GPU_OPENCL) return opencl_sweep(device, words, time_base, count, mask, value, hit_ts, hit_cap, hit_count);
+    if (kind == GV_GPU_METAL) return metal_sweep(words, time_base, count, mask, value, star, hit_ts, hit_cap, hit_count, mix);
+    if (kind == GV_GPU_CUDA) return cuda_sweep(device, words, time_base, count, mask, value, star, hit_ts, hit_cap, hit_count);
+    if (kind == GV_GPU_VULKAN) return vulkan_sweep(device, words, time_base, count, mask, value, star, hit_ts, hit_cap, hit_count);
+    if (kind == GV_GPU_OPENCL) return opencl_sweep(device, words, time_base, count, mask, value, star, hit_ts, hit_cap, hit_count);
     return -1;
 }
 

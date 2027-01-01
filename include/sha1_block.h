@@ -11,6 +11,6 @@ void pgp_fingerprint_words(const uint8_t pub[32], uint32_t created, uint32_t wor
 void sha1_const_sched(const uint32_t words[16], uint32_t sched[80]);
 /* Hash time_base, time_base-1, ... and append matching timestamps. */
 uint32_t sha1_sweep(const uint32_t words[16], uint32_t time_base, uint32_t count,
-                    const uint8_t mask[20], const uint8_t value[20],
+                    const uint8_t mask[20], const uint8_t value[20], const uint8_t *star,
                     uint32_t *hit_ts, uint32_t hit_cap, uint32_t *mix);
 #endif

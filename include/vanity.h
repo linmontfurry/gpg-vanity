@@ -9,7 +9,7 @@
 #else
 #include <pthread.h>
 #endif
-typedef struct { uint8_t mask[20], value[20]; unsigned nibbles; } gv_rules;
+typedef struct { uint8_t mask[20], value[20], star[20]; unsigned nibbles; } gv_rules;
 typedef struct { uint64_t attempts; size_t found; double elapsed; } gv_stats;
 extern volatile sig_atomic_t gv_interrupted;
 int rules_compile(const gv_config *c, gv_rules *r, char *err, size_t n);

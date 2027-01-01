@@ -44,6 +44,22 @@ int main(void)
     assert(rules_compile(&c, &r, err, sizeof(err)) < 0);
     memset(c.keyid_prefix, 'a', sizeof(c.keyid_prefix));
     assert(rules_compile(&c, &r, err, sizeof(err)) < 0);
+
+    memset(&c, 0, sizeof(c));
+    strcpy(c.keyid_suffix, "************");
+    assert(!rules_compile(&c, &r, err, sizeof(err)));
+    assert(r.nibbles == 11);
+    uint8_t repeated[20];
+    memcpy(repeated, fp, 20);
+    memset(repeated + 14, 0x11, 6);
+    assert(rules_match(&r, repeated));
+    repeated[19] = 0x12;
+    assert(!rules_match(&r, repeated));
+    strcpy(c.fingerprint_suffix, "999999999999");
+    assert(!rules_compile(&c, &r, err, sizeof(err)));
+    assert(r.nibbles == 12);
+    memset(repeated + 14, 0x99, 6);
+    assert(rules_match(&r, repeated));
     puts("matching: passed");
     return 0;
 }

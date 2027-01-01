@@ -27,8 +27,8 @@ Supported keys and defaults:
 | root | `uid` | empty; required for `generate`, at most 1024 bytes |
 | root | `encryption_subkey` | `false` |
 | root | `unprotected` | `false`; explicit plaintext private export |
-| `search` | `keyid_prefix`, `keyid_suffix` | `null`; 0–16 hex digits |
-| `search` | `fingerprint_prefix`, `fingerprint_suffix` | `null`; 0–40 hex digits |
+| `search` | `keyid_prefix`, `keyid_suffix` | `null`; 0–16 hex digits or `*` |
+| `search` | `fingerprint_prefix`, `fingerprint_suffix` | `null`; 0–40 hex digits or `*` |
 | `search` | `count` | `1`; 1–10000 |
 | `performance` | `backend` | `auto`; `auto`, `cpu`, `fast`, `metal`, `cuda`, `vulkan`, or `opencl` |
 | `performance` | `threads` | `0`; 0–256, zero selects online CPU count |
@@ -38,5 +38,7 @@ Supported keys and defaults:
 | `output` | `armor` | `true` |
 
 Rules are combined with AND. Overlapping rules must agree on every constrained
-fingerprint digit. Key ID rules refer to fingerprint digits 25–40. YAML never
+fingerprint digit. `*` is a repeated digit: every `*` in the combined rules must
+be the same hexadecimal character, so `************` matches `111111111111` and
+`222222222222` but not `121212121212`. Quote it in the shell. Key ID rules refer to fingerprint digits 25–40. YAML never
 accepts creation timestamps, private seeds or export passphrases.

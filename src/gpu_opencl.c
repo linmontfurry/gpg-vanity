@@ -172,7 +172,7 @@ int opencl_init(void) {
             dev->kernel = p_clCreateKernel(program, "sweep_sha1", &err);
             if (!dev->kernel || err) continue;
             dev->words = p_clCreateBuffer(context, CL_MEM_READ_ONLY, 80 * sizeof(uint32_t), NULL, &err);
-            dev->mask = p_clCreateBuffer(context, CL_MEM_READ_ONLY, 20, NULL, &err);
+            dev->mask = p_clCreateBuffer(context, CL_MEM_READ_ONLY, 40, NULL, &err);
             dev->value = p_clCreateBuffer(context, CL_MEM_READ_ONLY, 20, NULL, &err);
             dev->hits = p_clCreateBuffer(context, CL_MEM_WRITE_ONLY, 128, NULL, &err);
             dev->hit_n = p_clCreateBuffer(context, CL_MEM_READ_WRITE, 4, NULL, &err);
@@ -195,14 +195,18 @@ int opencl_init(void) {
 }
 
 int opencl_sweep(int device, const uint32_t words[16], uint32_t time_base, uint32_t count,
-                 const uint8_t mask[20], const uint8_t value[20],
+                 const uint8_t mask[20], const uint8_t value[20], const uint8_t *star,
                  uint32_t *hit_ts, uint32_t hit_cap, uint32_t *hit_count) {
     if (device < 0 || device >= opencl_count || !count) return -1;
     ocl_device *dev = &ocl_devs[device];
-    uint32_t maskw[5], valuew[5], zero = 0;
+    static const uint8_t no_star[20];
+    if (!star) star = no_star;
+    uint32_t maskw[10], valuew[5], zero = 0;
     for (int i = 0; i < 5; ++i) {
         maskw[i] = ((uint32_t)mask[4 * i] << 24) | ((uint32_t)mask[4 * i + 1] << 16) |
                    ((uint32_t)mask[4 * i + 2] << 8) | mask[4 * i + 3];
+        maskw[i + 5] = ((uint32_t)star[4 * i] << 24) | ((uint32_t)star[4 * i + 1] << 16) |
+                       ((uint32_t)star[4 * i + 2] << 8) | star[4 * i + 3];
         valuew[i] = ((uint32_t)value[4 * i] << 24) | ((uint32_t)value[4 * i + 1] << 16) |
                     ((uint32_t)value[4 * i + 2] << 8) | value[4 * i + 3];
     }
@@ -210,7 +214,7 @@ int opencl_sweep(int device, const uint32_t words[16], uint32_t time_base, uint3
     uint32_t sched[80];
     sha1_const_sched(words, sched);
     if (p_clEnqueueWriteBuffer(dev->queue, dev->words, 1, 0, sizeof(sched), sched, 0, NULL, NULL) ||
-        p_clEnqueueWriteBuffer(dev->queue, dev->mask, 1, 0, 20, maskw, 0, NULL, NULL) ||
+        p_clEnqueueWriteBuffer(dev->queue, dev->mask, 1, 0, sizeof(maskw), maskw, 0, NULL, NULL) ||
         p_clEnqueueWriteBuffer(dev->queue, dev->value, 1, 0, 20, valuew, 0, NULL, NULL) ||
         p_clEnqueueWriteBuffer(dev->queue, dev->hit_n, 1, 0, 4, &zero, 0, NULL, NULL)) return -1;
     if (p_clSetKernelArg(dev->kernel, 0, sizeof(dev->words), &dev->words) ||

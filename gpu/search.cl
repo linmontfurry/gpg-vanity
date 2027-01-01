@@ -9,6 +9,27 @@
 
 #define ROTL(x, n) (((x) << (n)) | ((x) >> (32u - (n))))
 
+/* maskw[5..9] marks nibbles that must all be the same hex digit. */
+int gv_repeat(unsigned int s0, unsigned int s1, unsigned int s2, unsigned int s3, unsigned int s4,
+              unsigned int m0, unsigned int m1, unsigned int m2, unsigned int m3, unsigned int m4) {
+    unsigned int dig = 0;
+    int have = 0;
+    for (unsigned int w = 0u; w < 5u; ++w) {
+        unsigned int s = w == 0u ? s0 : w == 1u ? s1 : w == 2u ? s2 : w == 3u ? s3 : s4;
+        unsigned int m = w == 0u ? m0 : w == 1u ? m1 : w == 2u ? m2 : w == 3u ? m3 : m4;
+        for (unsigned int n = 0u; n < 8u; ++n) {
+            unsigned int shift = 28u - 4u * n;
+            unsigned int bit = 0xFu << shift;
+            if (m & bit) {
+                unsigned int d = (s >> shift) & 0xFu;
+                if (!have) { dig = d; have = 1; }
+                else if (d != dig) return 0;
+            }
+        }
+    }
+    return 1;
+}
+
 #ifdef GV_CUDA
 __kernel void sweep_sha1(
     __global const unsigned int *sched,
@@ -675,22 +696,22 @@ __kernel void sweep_sha1(
     unsigned int m0 = maskw[0], m1 = maskw[1], m2 = maskw[2], m3 = maskw[3], m4 = maskw[4];
     unsigned int v0 = valuew[0], v1 = valuew[1], v2 = valuew[2], v3 = valuew[3], v4 = valuew[4];
     a0 += 0x67452301u; b0 += 0xEFCDAB89u; c0 += 0x98BADCFEu; d0 += 0x10325476u; e0 += 0xC3D2E1F0u;
-    if (origin + 0u < count && hit_cap_local && ((a0 & m0) == v0) && ((b0 & m1) == v1) && ((c0 & m2) == v2) && ((d0 & m3) == v3) && ((e0 & m4) == v4)) {
+    if (origin + 0u < count && hit_cap_local && ((a0 & m0) == v0) && ((b0 & m1) == v1) && ((c0 & m2) == v2) && ((d0 & m3) == v3) && ((e0 & m4) == v4) && gv_repeat(a0, b0, c0, d0, e0, maskw[5], maskw[6], maskw[7], maskw[8], maskw[9])) {
         unsigned int idx = (unsigned int)GV_ATOMIC_ADD(hit_n, 1u);
         if (idx < hit_cap_local) hit_ts[idx] = ts0;
     }
     a1 += 0x67452301u; b1 += 0xEFCDAB89u; c1 += 0x98BADCFEu; d1 += 0x10325476u; e1 += 0xC3D2E1F0u;
-    if (origin + 1u < count && hit_cap_local && ((a1 & m0) == v0) && ((b1 & m1) == v1) && ((c1 & m2) == v2) && ((d1 & m3) == v3) && ((e1 & m4) == v4)) {
+    if (origin + 1u < count && hit_cap_local && ((a1 & m0) == v0) && ((b1 & m1) == v1) && ((c1 & m2) == v2) && ((d1 & m3) == v3) && ((e1 & m4) == v4) && gv_repeat(a1, b1, c1, d1, e1, maskw[5], maskw[6], maskw[7], maskw[8], maskw[9])) {
         unsigned int idx = (unsigned int)GV_ATOMIC_ADD(hit_n, 1u);
         if (idx < hit_cap_local) hit_ts[idx] = ts1;
     }
     a2 += 0x67452301u; b2 += 0xEFCDAB89u; c2 += 0x98BADCFEu; d2 += 0x10325476u; e2 += 0xC3D2E1F0u;
-    if (origin + 2u < count && hit_cap_local && ((a2 & m0) == v0) && ((b2 & m1) == v1) && ((c2 & m2) == v2) && ((d2 & m3) == v3) && ((e2 & m4) == v4)) {
+    if (origin + 2u < count && hit_cap_local && ((a2 & m0) == v0) && ((b2 & m1) == v1) && ((c2 & m2) == v2) && ((d2 & m3) == v3) && ((e2 & m4) == v4) && gv_repeat(a2, b2, c2, d2, e2, maskw[5], maskw[6], maskw[7], maskw[8], maskw[9])) {
         unsigned int idx = (unsigned int)GV_ATOMIC_ADD(hit_n, 1u);
         if (idx < hit_cap_local) hit_ts[idx] = ts2;
     }
     a3 += 0x67452301u; b3 += 0xEFCDAB89u; c3 += 0x98BADCFEu; d3 += 0x10325476u; e3 += 0xC3D2E1F0u;
-    if (origin + 3u < count && hit_cap_local && ((a3 & m0) == v0) && ((b3 & m1) == v1) && ((c3 & m2) == v2) && ((d3 & m3) == v3) && ((e3 & m4) == v4)) {
+    if (origin + 3u < count && hit_cap_local && ((a3 & m0) == v0) && ((b3 & m1) == v1) && ((c3 & m2) == v2) && ((d3 & m3) == v3) && ((e3 & m4) == v4) && gv_repeat(a3, b3, c3, d3, e3, maskw[5], maskw[6], maskw[7], maskw[8], maskw[9])) {
         unsigned int idx = (unsigned int)GV_ATOMIC_ADD(hit_n, 1u);
         if (idx < hit_cap_local) hit_ts[idx] = ts3;
     }
@@ -899,7 +920,7 @@ __kernel void sweep_sha1(
     unsigned int m0 = maskw[0], m1 = maskw[1], m2 = maskw[2], m3 = maskw[3], m4 = maskw[4];
     unsigned int v0 = valuew[0], v1 = valuew[1], v2 = valuew[2], v3 = valuew[3], v4 = valuew[4];
     a0 += 0x67452301u; b0 += 0xEFCDAB89u; c0 += 0x98BADCFEu; d0 += 0x10325476u; e0 += 0xC3D2E1F0u;
-    if (origin + 0u < count && hit_cap_local && ((a0 & m0) == v0) && ((b0 & m1) == v1) && ((c0 & m2) == v2) && ((d0 & m3) == v3) && ((e0 & m4) == v4)) {
+    if (origin + 0u < count && hit_cap_local && ((a0 & m0) == v0) && ((b0 & m1) == v1) && ((c0 & m2) == v2) && ((d0 & m3) == v3) && ((e0 & m4) == v4) && gv_repeat(a0, b0, c0, d0, e0, maskw[5], maskw[6], maskw[7], maskw[8], maskw[9])) {
         unsigned int idx = (unsigned int)GV_ATOMIC_ADD(hit_n, 1u);
         if (idx < hit_cap_local) hit_ts[idx] = ts0;
     }
