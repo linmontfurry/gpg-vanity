@@ -39,10 +39,31 @@ preimage, and a compiled byte mask.
 The matcher has an SSE2 fast path on x86 and a bounds-safe scalar tail. No
 custom elliptic-curve arithmetic or unmeasured SIMD replacement was added.
 
-Metal device detection is available with `-DGV_METAL_PROBE=ON`. A Metal search
-backend remains disabled because a correct end-to-end implementation would
-need fresh-seed Ed25519 derivation and independent OpenPGP/GnuPG verification.
-Hash-only GPU work would not measure the requested key-generation workload.
+Measured on this M2, Release build. GPU samples are 3 seconds unless noted.
+The GPU kernels expand the SHA-1 schedule once per key with word 1 cleared,
+then each trial only XORs a fixed pattern of rotated timestamps. That is the
+whole algebraic shortcut: the 80 rounds still run.
+
+- `--backend cpu --threads 8 --batch-size 128`: 367,609 fresh keys/s
+- `--backend fast --threads 8`: about 200–230 million fingerprint trials/s. The CPU uses the ARM SHA-1 instructions and moves with thermals.
+- `--backend metal` and `--backend auto`: 1.21 to 1.33 billion fingerprint trials/s. The first two runs were 1.31 and 1.33 billion. Later runs on a warm chip were about 1.21 to 1.28 billion.
+- `--backend opencl` on Apple's fallback stack: 1.23 billion in one 2-second sample. `auto` still prefers Metal.
+
+CUDA and Vulkan use the same schedule shortcut, four timestamps per thread.
+This machine has no CUDA driver and no Vulkan loader, so those rates are not measured here.
+
+An 8-digit key ID suffix (`98555555`) produced a GnuPG-verified key from the
+CPU sweep in one 8.0 second sample. Trial rates are not fresh-key rates. GPU
+hits are recomputed on the CPU before they are kept. Running the CPU sweep
+beside Metal did not raise the total rate on this M2, so `auto` does not do that.
+
+CUDA loads `libcuda` and `libnvrtc` at runtime. Vulkan loads `libvulkan` and
+runs a SPIR-V compute shader compiled from `gpu/search.comp`. Neither backend
+needs a vendor SDK at build time. This M2 has no Vulkan loader, so `auto`
+still selects Metal. NVIDIA prefers CUDA. AMD and Intel use Vulkan. OpenCL remains the last GPU
+fallback. x86 CPUs
+with SHA-NI use those instructions after a one-block check against the scalar
+implementation.
 
 The output validator and key-construction tests also passed under AddressSanitizer
 and UndefinedBehaviorSanitizer. The CSPRNG tests verify API success and basic

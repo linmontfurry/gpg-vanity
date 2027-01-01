@@ -244,8 +244,9 @@ static int assign_value(gv_config *c, enum config_key key, const char *value)
     case K_BACKEND:
         if ((*value == '\'' || *value == '"') ? parse_quoted(value, token, sizeof(token)) :
             scalar_token(value, token, sizeof(token))) return -1;
-        if (!strcmp(token, "metal")) return -2;
-        if (strcmp(token, "auto") && strcmp(token, "cpu")) return -1;
+        if (strcmp(token, "auto") && strcmp(token, "cpu") && strcmp(token, "fast") &&
+            strcmp(token, "metal") && strcmp(token, "cuda") &&
+            strcmp(token, "vulkan") && strcmp(token, "opencl")) return -1;
         (void)snprintf(c->backend, sizeof(c->backend), "%s", token);
         return 0;
     case K_THREADS:
@@ -370,7 +371,6 @@ int config_load_yaml(gv_config *c, const char *path, char *err, size_t n)
         if (seen[config_key]) { set_error(err, n, line_number, "duplicate key"); result = -1; break; }
         seen[config_key] = true;
         const int assigned = assign_value(&parsed, config_key, value);
-        if (assigned == -2) { set_error(err, n, line_number, "Metal backend is unavailable; use auto or cpu"); result = -1; break; }
         if (assigned) { set_error(err, n, line_number, "invalid value or unsupported YAML scalar"); result = -1; break; }
     }
     if (!result && ferror(fp)) { set_error(err, n, line_number, "error reading configuration file"); result = -1; }
@@ -394,8 +394,10 @@ int config_validate(gv_config *c, char *err, size_t n)
     if (c->batch_size < 1 || c->batch_size > 256) { set_error(err, n, 0, "batch_size must be between 1 and 256"); return -1; }
     if (!isfinite(c->duration) || c->duration <= 0.0) { set_error(err, n, 0, "duration must be positive and finite"); return -1; }
     if (!c->output_dir[0]) { set_error(err, n, 0, "output directory must not be empty"); return -1; }
-    if (strcmp(c->backend, "auto") && strcmp(c->backend, "cpu")) {
-        set_error(err, n, 0, "backend must be auto or cpu"); return -1;
+    if (strcmp(c->backend, "auto") && strcmp(c->backend, "cpu") && strcmp(c->backend, "fast") &&
+        strcmp(c->backend, "metal") && strcmp(c->backend, "cuda") &&
+        strcmp(c->backend, "vulkan") && strcmp(c->backend, "opencl")) {
+        set_error(err, n, 0, "backend must be auto, cpu, fast, metal, cuda, vulkan, or opencl"); return -1;
     }
     if (c->passphrase_fd < -1) { set_error(err, n, 0, "passphrase file descriptor is invalid"); return -1; }
     for (const unsigned char *p = (const unsigned char *)c->uid; *p; ++p) {

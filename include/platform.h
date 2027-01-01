@@ -6,5 +6,6 @@ int platform_random(void *out, size_t n);
 void secure_wipe(void *data, size_t n);
 unsigned platform_cpu_count(void);
 double platform_monotonic(void);
+void platform_tune_worker(void);
 void platform_devices(void);
 #endif

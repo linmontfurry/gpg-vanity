@@ -30,7 +30,7 @@ static void usage(FILE *f) {
         "Options:\n"
         "  --algorithm ed25519         --config FILE.yaml\n"
         "  --count N                   --threads N (0 = automatic)\n"
-        "  --backend auto|cpu          --batch-size N (1..256)\n"
+        "  --backend auto|cpu|fast|metal|cuda|vulkan|opencl\n"
         "  --output DIR                --encryption-subkey\n"
         "  --passphrase-fd FD          --unprotected (explicit plaintext export)\n"
         "  --no-armor                  --quiet\n\n"
@@ -101,13 +101,15 @@ static int parse_options(int argc,char **argv,gv_config *c) {
     return 0;
 }
 static int benchmark(gv_config *c) {
-    printf("Provider: %s\nThreads: %u  batch: %u  duration: %.1fs\n",crypto_provider(),
-        c->threads?c->threads:platform_cpu_count(),c->batch_size,c->duration);
+    printf("Provider: %s\nBackend: %s\nThreads: %u  batch: %u  duration: %.1fs\n",crypto_provider(),
+        c->backend,c->threads?c->threads:platform_cpu_count(),c->batch_size,c->duration);
     gv_stats stats;
     int rc=vanity_search(c,NULL,&stats,true);
     if(rc)return rc==1?130:1;
-    printf("Candidates: %llu\nElapsed: %.6f s\nRate: %.0f keys/s\n",(unsigned long long)stats.attempts,
-        stats.elapsed,stats.elapsed>0?(double)stats.attempts/stats.elapsed:0);
+    const int sweep=c->backend[0] && strcmp(c->backend,"cpu");
+    printf("Candidates: %llu\nElapsed: %.6f s\nRate: %.0f %s\n",(unsigned long long)stats.attempts,
+        stats.elapsed,stats.elapsed>0?(double)stats.attempts/stats.elapsed:0,
+        sweep?"trials/s":"keys/s");
     /* Public synthetic input: same 54-byte shape as a real fingerprint. */
     uint8_t data[54]={0x99,0,51},digest[20];uint64_t iterations=0;
     double start=platform_monotonic();

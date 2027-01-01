@@ -24,14 +24,17 @@ subpackets do not enter the primary key fingerprint. Invalid curve points,
 padding the MPI, changing its bit count, inventing fields, or changing the
 fingerprint algorithm are not search spaces.
 
-A creation timestamp is a claim about when this particular key was generated.
-An arbitrary 32-bit timestamp sweep backdates or future-dates keys. Even a
-small backdating window creates an inaccurate assertion and offers little
-space. A fixed seed with a changing point does not produce keys for which the
-private key is known. We therefore reject timestamp search entirely: each
-candidate receives a fresh 32-byte OS CSPRNG seed and the actual wall-clock
-second observed immediately after generation. A backward clock change aborts
-that worker. The timestamp is never accepted from configuration or the CLI.
+The v4 fingerprint has two variable fields: the 32-byte public key and the
+32-bit creation timestamp. A new public key costs a SHA-512 plus a base-point
+multiplication. A new timestamp costs one SHA-1 of the same 54-byte preimage.
+`auto` and `fast` therefore generate one OS-random Ed25519 seed and walk the
+creation timestamp backward from the current second. The matched timestamp is
+what the packet stores. It is not an independent claim that the operator sat
+down at that historical second; it is the coordinate that satisfied the
+fingerprint. Searching backward, rather than into the future, keeps the key
+valid now. `--backend cpu` still stamps each fresh key with the wall-clock
+second observed after public-key generation. The timestamp is never accepted
+from configuration or the CLI.
 
 Conditioning a uniformly random key on a public fingerprint predicate is
 rejection sampling, not a predictable seed generator. There is no seed counter,
@@ -78,10 +81,13 @@ preferred for Ed25519 and X25519. OpenSSL's public EVP API remains the portable
 fallback because the macOS public C frameworks do not expose an Ed25519
 primitive. No homemade ECC. Release uses -O3 and LTO when supported. Native
 architecture tuning is opt-in for portable binaries.
-No hand-written SIMD is enabled without end-to-end evidence. Metal would need
-to accelerate fresh-key Ed25519 derivation as well as fingerprints. A timestamp
-SHA-1 kernel would measure a prohibited algorithm. Metal stays unavailable
-until a correct end-to-end backend demonstrates a measured benefit.
+Apple Silicon uses the CPU SHA-1 instructions for the timestamp sweep. The GPU
+kernels hash the same one-block preimage. Word 1 is the only word that changes,
+and the message schedule is linear in that word, so the host expands the other
+words once per key. The device applies a fixed XOR of rotated timestamps and
+still runs all 80 rounds. It does not implement elliptic-curve arithmetic.
+Every GPU hit is recomputed with the CPU digest before a candidate is recorded.
+`--backend cpu` remains the fresh-key path and does not use that kernel.
 
 ## References
 

@@ -30,7 +30,7 @@ Supported keys and defaults:
 | `search` | `keyid_prefix`, `keyid_suffix` | `null`; 0–16 hex digits |
 | `search` | `fingerprint_prefix`, `fingerprint_suffix` | `null`; 0–40 hex digits |
 | `search` | `count` | `1`; 1–10000 |
-| `performance` | `backend` | `auto`; `auto` or `cpu` |
+| `performance` | `backend` | `auto`; `auto`, `cpu`, `fast`, `metal`, `cuda`, `vulkan`, or `opencl` |
 | `performance` | `threads` | `0`; 0–256, zero selects online CPU count |
 | `performance` | `batch_size` | `32`; 1–256 |
 | `performance` | `duration` | `3.0`; benchmark duration in seconds |

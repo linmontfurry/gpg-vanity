@@ -12,8 +12,9 @@ code or ECC arithmetic was copied from them.
 - [LeeeeT/pgp-vanity](https://github.com/LeeeeT/pgp-vanity) documents scanning a
   32-bit creation-time space for a fixed Ed25519 key pair using HIP or CUDA.
 
-These are useful demonstrations of GPU hashing. Their advertised hash rates
-measure a different workload from independent fresh-key generation with truthful
-creation metadata. This project rejects that timestamp sweep and measures full
-CSPRNG seed generation, Ed25519 public-key derivation, v4 fingerprinting and
-matching. See [SEARCH-DESIGN.md](SEARCH-DESIGN.md).
+These are useful demonstrations of GPU hashing. `auto` now uses the same cheap
+inner loop — one fresh Ed25519 key, then a creation-timestamp SHA-1 sweep —
+because that is the minimum work that still yields a GnuPG-importable key.
+The sweep walks backward from the current second, and `--backend cpu` still
+generates an independent key for every candidate. See
+[SEARCH-DESIGN.md](SEARCH-DESIGN.md).

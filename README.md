@@ -32,8 +32,8 @@ on Linux. Use this only for binaries intended for the build machine. Release
 always enables `-O3` and link-time optimization when the toolchain supports it.
 If libsodium headers and a library are installed, CMake enables an optional
 direct seed-to-public-key backend with `-DGV_SODIUM=ON`. OpenSSL EVP remains the
-fallback. `-DGV_METAL_PROBE=ON` builds a small Objective-C GPU device
-probe; all search code remains C. `-DGV_SANITIZE=ON` enables ASan/UBSan.
+fallback. macOS builds include a Metal timestamp-sweep kernel. `-DGV_SANITIZE=ON`
+enables ASan/UBSan.
 
 ## Usage
 
@@ -111,11 +111,16 @@ See [RFC 9580](https://www.rfc-editor.org/rfc/rfc9580.html).
 
 ## Search correctness and performance
 
-Each candidate starts with a fresh 256-bit seed from `SecRandomCopyBytes`
-(macOS) or `getrandom` (Linux). The creation time is the actual wall-clock second
-after public-key generation. Backward clock movement aborts a worker. There is
-no timestamp sweep, fixed-entropy seed, predictable PRNG, scalar walk, or GPG key
-generation loop. UIDs and self-signatures do not affect a primary fingerprint.
+`auto` and `fast` search the OpenPGP creation timestamp of one OS-random
+Ed25519 key, walking backward from the current second. That field is the only
+fingerprint input besides the public key, and changing it costs one SHA-1
+instead of another scalar multiplication. The exported creation time is the
+timestamp that matched. It is at or before the search second, so the key is
+usable immediately. The 32-byte seed still comes from `SecRandomCopyBytes` or
+`getrandom`; there is no reduced-entropy seed, predictable PRNG, or scalar walk.
+`--backend cpu` keeps the older contract: one fresh seed per candidate and the
+wall-clock second after that public key is derived. UIDs and self-signatures do
+not affect a primary fingerprint.
 
 macOS uses Security for randomness, CommonCrypto for hashing/AES, and libsodium
 for Ed25519/X25519 when installed. OpenSSL EVP is the portable fallback because
@@ -124,11 +129,14 @@ libsodium preference with OpenSSL fallback. Stack buffers, compiled nibble masks
 independent worker state and batched relaxed atomic counters keep the normal
 search path free of application mutexes.
 
-`benchmark` measures **complete candidates** separately from SHA-1-only work.
-GPU timestamp hash rates are not comparable to this fresh-key workload. Metal
-search is intentionally unavailable: no correct end-to-end implementation has
-demonstrated a benefit. `metal/search.metal` documents the extension point;
-it is not a working kernel. No unmeasured custom SIMD is enabled.
+`benchmark` measures the selected backend. `cpu` reports fresh keys per second.
+`auto`, `fast`, and `metal` report fingerprint trials per second: each trial is
+one creation timestamp of a real key. Those rates are not fresh-key rates.
+`auto` tries CUDA, then Metal, then Vulkan, and only then OpenCL. CUDA is the
+NVIDIA path. Vulkan covers current AMD, Intel, and NVIDIA drivers. OpenCL is
+the last GPU fallback for older machines. Metal covers Apple Silicon. A hit is
+recomputed on the CPU before it is kept. `--backend fast` forces the CPU sweep.
+`--backend cuda`, `vulkan`, `opencl`, or `metal` fails if that device cannot load.
 
 Measured local results, build details and limits are in
 [docs/VALIDATION.md](docs/VALIDATION.md). The algorithm rationale is in

@@ -82,6 +82,8 @@ bool rules_match(const gv_rules *r, const uint8_t fingerprint[20])
 int vanity_search(const gv_config *c, gv_candidate *results, gv_stats *stats, bool benchmark)
 {
     memset(stats, 0, sizeof(*stats));
+    if (c && c->backend[0] && strcmp(c->backend, "cpu"))
+        return vanity_search_sweep(c, results, stats, benchmark);
     unsigned threads = c->threads ? c->threads : platform_cpu_count();
     if (!threads) threads = 1;
     if (threads > 256 || c->batch_size < 1 || c->batch_size > 256 ||

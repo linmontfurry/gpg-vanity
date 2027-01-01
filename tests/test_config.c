@@ -78,6 +78,16 @@ int main(void)
     assert(!strcmp(config.uid, "Alice's # key: <a@example.com>"));
     assert(load(&config, "uid: \"Alice \\\"signing\\\" <a@example.com>\"\n", error, sizeof(error)) == 0);
     assert(!strcmp(config.uid, "Alice \"signing\" <a@example.com>"));
+    assert(load(&config, "performance:\n  backend: fast\n", error, sizeof(error)) == 0);
+    assert(!strcmp(config.backend, "fast"));
+    assert(load(&config, "performance:\n  backend: metal\n", error, sizeof(error)) == 0);
+    assert(!strcmp(config.backend, "metal"));
+    assert(load(&config, "performance:\n  backend: cuda\n", error, sizeof(error)) == 0);
+    assert(!strcmp(config.backend, "cuda"));
+    assert(load(&config, "performance:\n  backend: vulkan\n", error, sizeof(error)) == 0);
+    assert(!strcmp(config.backend, "vulkan"));
+    assert(load(&config, "performance:\n  backend: opencl\n", error, sizeof(error)) == 0);
+    assert(!strcmp(config.backend, "opencl"));
 
     const char *bad[] = {
         "created: 0\n", "timestamp: 0\n", "algorithm: rsa\n", "algorithm: ed25519\nalgorithm: ed25519\n",
@@ -89,7 +99,7 @@ int main(void)
         "search:\n  keyid_suffix: \"a\"\n  fingerprint_suffix: \"b\"\n",
         "search:\n  missing: true\n", "search:\n count: 1\n", "search:\n    count: 1\n",
         "search:\n\tcount: 1\n", "search:\n  count:\n", "search:\nsearch:\n",
-        "  count: 1\n", "performance:\n  backend: metal\n", "performance:\n  backend: cuda\n",
+        "  count: 1\n", "performance:\n  backend: hip\n",
         "performance:\n  threads: 257\n", "performance:\n  threads: -1\n",
         "performance:\n  batch_size: 0\n", "performance:\n  batch_size: 257\n",
         "performance:\n  duration: nan\n", "performance:\n  duration: inf\n",

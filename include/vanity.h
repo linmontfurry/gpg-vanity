@@ -15,6 +15,7 @@ extern volatile sig_atomic_t gv_interrupted;
 int rules_compile(const gv_config *c, gv_rules *r, char *err, size_t n);
 bool rules_match(const gv_rules *r, const uint8_t fingerprint[20]);
 int vanity_search(const gv_config *c, gv_candidate *results, gv_stats *stats, bool benchmark);
+int vanity_search_sweep(const gv_config *c, gv_candidate *results, gv_stats *stats, bool benchmark);
 /* Worker internals: configuration and rules are immutable after startup. */
 typedef struct {
     const gv_config *config;

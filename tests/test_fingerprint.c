@@ -2,6 +2,7 @@
 #include "fingerprint.h"
 #include "openpgp.h"
 #include "platform.h"
+#include "sha1_block.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -39,6 +40,26 @@ int main(void)
     from_hex("C959BDBAFA32A2F89A153B678CFDE12197965A9A", expected, 20);
     assert(fingerprint_v4(body, sizeof(body), digest) == 0);
     assert(memcmp(digest, expected, 20) == 0);
+    uint32_t words[16];
+    pgp_fingerprint_words(pub, 0x53f35f0bU, words);
+    sha1_block64(words, digest);
+    assert(memcmp(digest, expected, 20) == 0);
+    uint8_t preimage[54];
+    preimage[0] = 0x99; preimage[1] = 0; preimage[2] = 51;
+    memcpy(preimage + 3, body, 51);
+    sha1_54(preimage, digest);
+    assert(memcmp(digest, expected, 20) == 0);
+    uint8_t full[20];
+    memset(full, 0xff, sizeof(full));
+    uint32_t hits[4];
+    uint32_t sched[80];
+    sha1_const_sched(words, sched);
+    assert(sched[0] == words[0] && sched[1] == 0 && sched[2] == words[2]);
+    uint32_t w16 = ((words[13] ^ words[8] ^ words[2] ^ words[0]) << 1) |
+                   ((words[13] ^ words[8] ^ words[2] ^ words[0]) >> 31);
+    assert(sched[16] == w16);
+    uint32_t found = sha1_sweep(words, 0x53f35f0bU + 40u, 80, full, expected, hits, 4, NULL);
+    assert(found == 1 && hits[0] == 0x53f35f0bU);
     uint8_t keyid[8];
     fingerprint_keyid(digest, keyid);
     assert(memcmp(keyid, expected + 12, 8) == 0);

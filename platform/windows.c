@@ -1,12 +1,14 @@
 #define _CRT_SECURE_NO_WARNINGS 1
 #define WIN32_LEAN_AND_MEAN 1
 #include "platform.h"
+#include "gpu_search.h"
 #include <windows.h>
 #include <bcrypt.h>
 #include <stdio.h>
 #include <process.h>
 #include <intrin.h>
 #include <limits.h>
+#include <stdatomic.h>
 
 /* High-resolution performance counter */
 static double perf_counter_frequency = 0.0;
@@ -42,6 +44,14 @@ unsigned platform_cpu_count(void) {
     SYSTEM_INFO sysinfo;
     GetSystemInfo(&sysinfo);
     return sysinfo.dwNumberOfProcessors;
+}
+
+void platform_tune_worker(void) {
+    static atomic_uint ticket;
+    unsigned n = platform_cpu_count();
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    if (n > 0 && n <= 64)
+        SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)1 << (atomic_fetch_add(&ticket, 1) % n));
 }
 
 double platform_monotonic(void) {
@@ -82,7 +92,8 @@ void platform_devices(void) {
     printf("CPU: %s\n", cpu_brand[0] ? cpu_brand : "Unknown");
     printf("Logical CPUs: %u\n", platform_cpu_count());
     printf("CPU backend: available (pthreads)\n");
-    printf("Metal: macOS only\n");
+    puts("Fast search: timestamp sweep on every core");
+    gpu_print_devices();
 }
 
 /* Windows pthread emulation helpers - for use with pthread_fixes.c */

@@ -1,6 +1,7 @@
 #include "vanity.h"
 #include "crypto.h"
 #include "platform.h"
+#include "sha1_block.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -30,6 +31,7 @@ static void fail_worker(gv_search_state *state)
     atomic_store_explicit(&state->stop, true, memory_order_relaxed);
 }
 
+#if !((defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)) && defined(__SSE2__))
 /* Fast byte comparison for fingerprint matching - unrolled for 20 bytes */
 static FORCE_INLINE int match_fast(const uint8_t *fp, const uint8_t *mask, const uint8_t *value)
 {
@@ -55,6 +57,7 @@ static FORCE_INLINE int match_fast(const uint8_t *fp, const uint8_t *mask, const
             ((fp[18] & mask[18]) == value[18]) &
             ((fp[19] & mask[19]) == value[19]));
 }
+#endif
 
 /* Vectorized fingerprint match using 128-bit loads if available */
 #if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)) && defined(__SSE2__)
@@ -129,7 +132,7 @@ static FORCE_INLINE unsigned process_batch(
 
         /* Compute SHA-1 fingerprint */
         uint8_t fingerprint[20];
-        crypto_sha1(preimage, sizeof(preimage), fingerprint);
+        sha1_54(preimage, fingerprint);
 
         (*pending_out)++;
 
@@ -168,6 +171,7 @@ void *vanity_worker(void *arg)
 {
     gv_search_state *state = arg;
     const gv_config *config = state->config;
+    platform_tune_worker();
 
     /* Use larger batch for better performance - tune for CPU cache */
     const unsigned batch_size = config->batch_size > 128 ? 128 : config->batch_size;
@@ -187,12 +191,9 @@ void *vanity_worker(void *arg)
         unsigned processed = process_batch(state, seeds, batch_size, &pending);
         (void)processed; /* unused */
 
-        /* Update atomic counter */
+        /* Update atomic counter. The next random fill overwrites these seeds. */
         atomic_fetch_add_explicit(&state->attempts, pending, memory_order_relaxed);
         pending = 0;
-
-        /* Secure wipe */
-        secure_wipe(seeds, batch_size * 32);
     }
 
     /* Final update */
