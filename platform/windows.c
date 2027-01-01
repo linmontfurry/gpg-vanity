@@ -5,6 +5,8 @@
 #include <windows.h>
 #include <bcrypt.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <process.h>
 #include <intrin.h>
 #include <limits.h>
@@ -69,6 +71,8 @@ double platform_monotonic(void) {
     /* Fallback to GetTickCount64 for monotonic time */
     return GetTickCount64() * 0.001;
 }
+
+void platform_sleep_ms(unsigned ms) { Sleep(ms); }
 
 void platform_devices(void) {
     SYSTEM_INFO sysinfo;

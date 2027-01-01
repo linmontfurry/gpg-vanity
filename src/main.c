@@ -5,16 +5,22 @@
 #include "platform.h"
 #include "vanity.h"
 #include <errno.h>
-#include <fcntl.h>
-#include <getopt.h>
 #include <limits.h>
 #include <math.h>
 #include <openssl/evp.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/resource.h>
 #include <time.h>
+#ifdef _WIN32
+#include "getopt_win.h"
+#include <io.h>
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <getopt.h>
+#include <sys/resource.h>
+#endif
 
 static void on_signal(int signal_number) { (void)signal_number; gv_interrupted=1; }
 static void usage(FILE *f) {
@@ -129,16 +135,22 @@ static int benchmark(gv_config *c) {
     return gv_interrupted?130:0;
 }
 int main(int argc,char **argv) {
+#ifndef _WIN32
     /* Do not permit accidental core dumps of key/passphrase buffers. */
     struct rlimit no_core={0,0};(void)setrlimit(RLIMIT_CORE,&no_core);
+#endif
     if(argc<2){usage(stderr);return 2;}
     if(!strcmp(argv[1],"--help")||!strcmp(argv[1],"help")){usage(stdout);return 0;}
     if(!strcmp(argv[1],"--version")){puts("gpg-vanity 0.1.0");return 0;}
     if(crypto_init()){fputs("cannot initialize cryptographic provider\n",stderr);return 1;}
+#ifdef _WIN32
+    signal(SIGINT,on_signal);signal(SIGTERM,on_signal);
+#else
     struct sigaction sa;memset(&sa,0,sizeof(sa));sa.sa_handler=on_signal;sigemptyset(&sa.sa_mask);
     sigaction(SIGINT,&sa,NULL);sigaction(SIGTERM,&sa,NULL);
     /* Broken child pipes are handled as normal write errors. */
     struct sigaction ignore;memset(&ignore,0,sizeof(ignore));ignore.sa_handler=SIG_IGN;sigaction(SIGPIPE,&ignore,NULL);
+#endif
     if(!strcmp(argv[1],"devices")){if(argc!=2)return 2;platform_devices();printf("Provider: %s\n",crypto_provider());return 0;}
     if(!strcmp(argv[1],"verify")){if(argc!=3){usage(stderr);return 2;}return output_verify_file(argv[2])?1:0;}
     bool bench=!strcmp(argv[1],"benchmark");
@@ -152,10 +164,17 @@ int main(int argc,char **argv) {
     char passphrase[1025]={0};
     if(!config.unprotected&&read_passphrase(config.passphrase_fd,passphrase,sizeof(passphrase))){fputs("cannot read a nonempty export passphrase\n",stderr);secure_wipe(passphrase,sizeof(passphrase));return 1;}
     if(config.passphrase_fd>=0) {
+#ifdef _WIN32
+        intptr_t osf=_get_osfhandle(config.passphrase_fd);
+        if(osf==-1||!SetHandleInformation((HANDLE)osf,HANDLE_FLAG_INHERIT,0)){
+            secure_wipe(passphrase,sizeof(passphrase));return 1;
+        }
+#else
         int flags=fcntl(config.passphrase_fd,F_GETFD);
         if(flags<0||fcntl(config.passphrase_fd,F_SETFD,flags|FD_CLOEXEC)<0){
             secure_wipe(passphrase,sizeof(passphrase));return 1;
         }
+#endif
     }
     gv_candidate *results=calloc(config.count,sizeof(*results));
     if(!results){secure_wipe(passphrase,sizeof(passphrase));return 1;}

@@ -5,19 +5,32 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 
 static int load_bytes(gv_config *config, const char *yaml, size_t len, char *err, size_t cap)
 {
-    char path[] = "/tmp/gpg-vanity-config-XXXXXX";
+    char path[512];
+#ifdef _WIN32
+    char tmp[MAX_PATH];
+    assert(GetTempPathA(sizeof(tmp), tmp));
+    static unsigned seq;
+    snprintf(path, sizeof(path), "%sgpg-vanity-config-%lu-%u", tmp, GetCurrentProcessId(), GetTickCount() ^ ++seq);
+    FILE *fp = fopen(path, "wb");
+#else
+    memcpy(path, "/tmp/gpg-vanity-config-XXXXXX", sizeof("/tmp/gpg-vanity-config-XXXXXX"));
     int fd = mkstemp(path);
     assert(fd >= 0);
     FILE *fp = fdopen(fd, "wb");
+#endif
     assert(fp);
     assert(fwrite(yaml, 1, len, fp) == len);
     assert(fclose(fp) == 0);
     const int result = config_load_yaml(config, path, err, cap);
-    assert(unlink(path) == 0);
+    assert(remove(path) == 0);
     return result;
 }
 

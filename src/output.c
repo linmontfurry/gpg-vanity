@@ -1,3 +1,4 @@
+#ifndef _WIN32
 #define _DARWIN_C_SOURCE 1
 #define _POSIX_C_SOURCE 200809L
 #include "output.h"
@@ -295,3 +296,4 @@ done:
     if(changed){int restored;do{restored=tcsetattr(terminal,TCSAFLUSH,&original);}while(restored<0&&errno==EINTR);(void)write_all(terminal,"\n",1);}
     close(terminal);secure_wipe(confirm,sizeof(confirm));if(rc)secure_wipe(out,cap);return rc;
 }
+#endif

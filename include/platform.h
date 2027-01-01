@@ -8,4 +8,5 @@ unsigned platform_cpu_count(void);
 double platform_monotonic(void);
 void platform_tune_worker(void);
 void platform_devices(void);
+void platform_sleep_ms(unsigned ms);
 #endif

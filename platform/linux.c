@@ -32,6 +32,10 @@ void platform_tune_worker(void) {
     CPU_SET(atomic_fetch_add(&ticket, 1) % n, &set);
     (void)pthread_setaffinity_np(pthread_self(), sizeof(set), &set);
 }
+void platform_sleep_ms(unsigned ms) {
+    struct timespec delay = {ms / 1000u, (long)(ms % 1000u) * 1000000L};
+    while (nanosleep(&delay, &delay) == -1 && errno == EINTR) {}
+}
 void platform_devices(void) {
     struct utsname u;
     if (!uname(&u)) printf("CPU architecture: %s\n", u.machine);

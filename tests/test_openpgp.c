@@ -8,7 +8,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 
 static void crypto_vectors(void)
 {
@@ -142,12 +146,20 @@ static size_t find_packet(const pgp_buffer *stream, size_t *position, unsigned w
     return 0;
 }
 
-static void write_temp(char path[40], const void *data, size_t len) {
+static void write_temp(char path[512], const void *data, size_t len) {
+#ifdef _WIN32
+    char tmp[MAX_PATH];
+    assert(GetTempPathA(sizeof(tmp), tmp));
+    static unsigned seq;
+    snprintf(path, 512, "%sgpg-vanity-openpgp-%lu-%u", tmp, GetCurrentProcessId(), GetTickCount() ^ ++seq);
+    FILE *f = fopen(path, "wb");
+#else
     /* mkstemp replaces the X's, so each call needs a fresh template. */
     memcpy(path, "/tmp/gpg-vanity-openpgp-test-XXXXXX", sizeof("/tmp/gpg-vanity-openpgp-test-XXXXXX"));
     int fd = mkstemp(path);
     assert(fd >= 0);
     FILE *f = fdopen(fd, "wb");
+#endif
     assert(f != NULL);
     assert(fwrite(data, 1, len, f) == len);
     assert(fclose(f) == 0);
@@ -158,7 +170,7 @@ static void armor_and_readback(const pgp_buffer *public_key, const uint8_t expec
     char armor[30000]; size_t armor_len;
     assert(pgp_armor(public_key, false, armor, sizeof(armor), &armor_len) == 0);
     assert(armor_len < sizeof(armor));
-    char path[40];
+    char path[512];
     write_temp(path, armor, armor_len);
     pgp_buffer extracted;
     uint8_t fp[20];
@@ -166,13 +178,13 @@ static void armor_and_readback(const pgp_buffer *public_key, const uint8_t expec
     assert(memcmp(fp, expected_fp, 20) == 0);
     assert(extracted.len == public_key->len);
     assert(memcmp(extracted.data, public_key->data, extracted.len) == 0);
-    assert(unlink(path) == 0);
+    assert(remove(path) == 0);
 
     /* CRC corruption and malformed/truncated armor must fail closed. */
     armor[armor_len / 2] = armor[armor_len / 2] == 'A' ? 'B' : 'A';
     write_temp(path, armor, armor_len);
     assert(pgp_read_public(path, &extracted, fp) != 0);
-    assert(unlink(path) == 0);
+    assert(remove(path) == 0);
 
     assert(pgp_armor(public_key, false, armor, sizeof(armor), &armor_len) == 0);
     char *footer = strstr(armor, "-----END PGP PUBLIC KEY BLOCK-----");
@@ -183,11 +195,11 @@ static void armor_and_readback(const pgp_buffer *public_key, const uint8_t expec
     ++armor_len;
     write_temp(path, armor, armor_len);
     assert(pgp_read_public(path, &extracted, fp) != 0);
-    assert(unlink(path) == 0);
+    assert(remove(path) == 0);
 
     write_temp(path, public_key->data, 1); /* Packet header without length. */
     assert(pgp_read_public(path, &extracted, fp) != 0);
-    assert(unlink(path) == 0);
+    assert(remove(path) == 0);
 }
 
 int main(void)

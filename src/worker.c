@@ -7,7 +7,14 @@
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
+#ifdef _MSC_VER
+#include <malloc.h>
+#define alloca _alloca
+#define ALIGN_CACHE __declspec(align(CACHE_LINE_SIZE))
+#else
 #include <alloca.h>
+#define ALIGN_CACHE __attribute__((aligned(CACHE_LINE_SIZE)))
+#endif
 
 /* Compile-time check for batch size */
 #if defined(__GNUC__) || defined(__clang__)
@@ -23,7 +30,6 @@
 
 /* Cache line alignment for better memory access */
 #define CACHE_LINE_SIZE 64
-#define ALIGN_CACHE __attribute__((aligned(CACHE_LINE_SIZE)))
 
 static void fail_worker(gv_search_state *state)
 {
@@ -60,7 +66,7 @@ static FORCE_INLINE int match_fast(const uint8_t *fp, const uint8_t *mask, const
 #endif
 
 /* Vectorized fingerprint match using 128-bit loads if available */
-#if (defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)) && defined(__SSE2__)
+#if defined(_M_X64) || defined(__SSE2__)
 #include <emmintrin.h>
 
 static FORCE_INLINE int match_fast_sse2(const uint8_t *fp, const uint8_t *mask, const uint8_t *value)

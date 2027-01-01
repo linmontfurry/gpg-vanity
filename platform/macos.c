@@ -3,6 +3,7 @@
 #include "gpu_search.h"
 #include <Security/SecRandom.h>
 #include <pthread/qos.h>
+#include <errno.h>
 #include <stdio.h>
 #include <sys/sysctl.h>
 #include <time.h>
@@ -13,6 +14,10 @@ unsigned platform_cpu_count(void) { long n = sysconf(_SC_NPROCESSORS_ONLN); retu
 double platform_monotonic(void) { struct timespec t; if (clock_gettime(CLOCK_MONOTONIC, &t)) return -1; return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
 void platform_tune_worker(void) {
     (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+}
+void platform_sleep_ms(unsigned ms) {
+    struct timespec delay = {ms / 1000u, (long)(ms % 1000u) * 1000000L};
+    while (nanosleep(&delay, &delay) == -1 && errno == EINTR) {}
 }
 void platform_devices(void) {
     char cpu[256] = "Apple Silicon"; size_t n = sizeof(cpu);

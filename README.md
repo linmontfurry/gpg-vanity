@@ -1,7 +1,7 @@
 # gpg-vanity
 
-A C17 OpenPGP **v4** vanity key generator for macOS Apple Silicon and Linux
-x86_64/ARM64. Generates an Ed25519 signing/certification primary key and an
+A C17 OpenPGP **v4** vanity key generator for macOS Apple Silicon, Linux
+x86_64/ARM64, and Windows x64. Generates an Ed25519 signing/certification primary key and an
 optional Curve25519 encryption subkey. Designed for Git commits, tags and package
 signatures. Core search uses C and pthreads; no GnuPG subprocess runs per candidate.
 
@@ -25,6 +25,14 @@ ctest --test-dir build --output-on-failure
 
 # Makefile wrapper
 make test
+```
+
+```powershell
+# Windows x64 (Visual Studio 2022, vcpkg OpenSSL 3 and libsodium, GnuPG on PATH)
+vcpkg install openssl:x64-windows libsodium:x64-windows
+cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
 ```
 
 `-DGV_NATIVE=ON` enables `-mcpu=apple-m2` on Apple ARM64, or `-march=native`

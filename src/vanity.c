@@ -160,11 +160,7 @@ int vanity_search(const gv_config *c, gv_candidate *results, gv_stats *stats, bo
             fflush(stderr);
             next_progress = now + 0.25;
         }
-        /* Reduced sleep interval for faster response */
-        struct timespec delay = {0, 25000000};  /* 25ms instead of 50ms */
-        while (nanosleep(&delay, &delay) && errno == EINTR) {
-            if (gv_interrupted) break;
-        }
+        platform_sleep_ms(25);
     }
     int failed = atomic_load_explicit(&state.failed, memory_order_relaxed) ? -1 : 0;
     for (unsigned i = 0; i < started; ++i) {
