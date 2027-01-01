@@ -73,6 +73,10 @@ static int run_gpg(const char *home, const char *const *extra, const void *input
     HANDLE passed[3] = {0};
     STARTUPINFOEXA start;
     PROCESS_INFORMATION proc;
+    size_t sent = 0, got_n = 0;
+    int bad = 0;
+    double deadline = 0;
+    DWORD code = 1;
     ZeroMemory(&start, sizeof(start));
     ZeroMemory(&proc, sizeof(proc));
     if (!CreatePipe(&in_r, &in_w, &inherit, 0) || !CreatePipe(&out_r, &out_w, &inherit, 0)) goto failed;
@@ -113,9 +117,7 @@ static int run_gpg(const char *home, const char *const *extra, const void *input
     CloseHandle(nul);
     nul = NULL;
 
-    size_t sent = 0, got_n = 0;
-    int bad = 0;
-    const double deadline = platform_monotonic() + 60.0;
+    deadline = platform_monotonic() + 60.0;
     if (!input) input_len = 0;
     if (!input_len) {
         CloseHandle(in_w);
@@ -184,7 +186,6 @@ static int run_gpg(const char *home, const char *const *extra, const void *input
     output[got_n] = 0;
     if (bad || gv_interrupted) TerminateProcess(proc.hProcess, 1);
     WaitForSingleObject(proc.hProcess, 60000);
-    DWORD code = 1;
     GetExitCodeProcess(proc.hProcess, &code);
     CloseHandle(proc.hProcess);
     CloseHandle(proc.hThread);
@@ -387,7 +388,7 @@ static int check_listing(char *listing, const char fp[41], const key_shape *shap
 
 int gpg_verify_public(const pgp_buffer *public_key, const uint8_t expected[20], const pgp_buffer *proof,
                       const uint8_t *message, size_t message_len) {
-    char home[MAX_PATH], reply[65536], fp[41], sigpath[MAX_PATH], messagepath[MAX_PATH];
+    char home[MAX_PATH], reply[65536], fp[41], sigpath[MAX_PATH], messagepath[MAX_PATH], marker[80];
     int rc = -1;
     if (!public_key || !public_key->len || public_key->len > PGP_BUFFER_MAX || !expected ||
         ((proof == NULL) != (message == NULL)) || (proof && (!proof->len || proof->len > PGP_BUFFER_MAX)))
@@ -398,7 +399,6 @@ int gpg_verify_public(const pgp_buffer *public_key, const uint8_t expected[20], 
     hex_encode(expected, 20, fp);
     const char *import[] = {"--status-fd", "1", "--import", NULL};
     if (run_gpg(home, import, public_key->data, public_key->len, reply, sizeof(reply))) goto done;
-    char marker[80];
     snprintf(marker, sizeof(marker), "[GNUPG:] IMPORT_OK 1 %s", fp);
     if (!strstr(reply, marker)) goto done;
     const char *check[] = {"--with-colons", "--fixed-list-mode", "--with-fingerprint", "--no-sig-cache",
@@ -427,6 +427,7 @@ int output_key(const gv_config *config, const gv_candidate *candidate, const cha
     char pubpath[MAX_PATH], secretpath[MAX_PATH];
     size_t publen = 0, secretlen = 0;
     int rc = -1, made_pub = 0, made_secret = 0;
+    const void *pubdata = NULL, *secretdata = NULL;
     const uint8_t message[] = "gpg-vanity independent secret possession proof v1\n";
     if (!config || !candidate || (!config->unprotected && (!passphrase || !*passphrase)) ||
         pgp_build_key(candidate, config->uid, config->encryption_subkey, passphrase, &pub, &secret) ||
@@ -436,7 +437,8 @@ int output_key(const gv_config *config, const gv_candidate *candidate, const cha
         fputs("GnuPG public import, self-signature, or possession proof failed; key not exported\n", stderr);
         goto done;
     }
-    const void *pubdata = pub.data, *secretdata = secret.data;
+    pubdata = pub.data;
+    secretdata = secret.data;
     publen = pub.len;
     secretlen = secret.len;
     if (gv_interrupted) goto done;

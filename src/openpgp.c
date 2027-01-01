@@ -86,6 +86,7 @@ int pgp_sign_detached(const gv_candidate *c, const uint8_t *data, size_t n, pgp_
 static int secret_packet(pgp_buffer *out, unsigned tag, const uint8_t *public_body, size_t public_len,
                           const uint8_t secret[32], const char *pass) {
     uint8_t body[256], plain[54], key[32]={0}, salt[8], iv[16];
+    const uint8_t count = 255;
     memcpy(body,public_body,public_len); size_t n=public_len;
     size_t sn=mpi(secret,32,plain);
     int rc=-1;
@@ -96,7 +97,6 @@ static int secret_packet(pgp_buffer *out, unsigned tag, const uint8_t *public_bo
     } else {
         if (platform_random(salt,sizeof(salt)) || platform_random(iv,sizeof(iv))) goto done;
         /* 0xff encodes 65,011,712 hashed octets (not iterations). */
-        const uint8_t count=255;
         if (crypto_s2k(pass,salt,count,key)) goto done;
         crypto_sha1(plain,sn,plain+sn); sn+=20;
         body[n++]=254; body[n++]=9; /* SHA-1 integrity, AES-256 */
@@ -114,6 +114,7 @@ done:
 int pgp_build_key(const gv_candidate *c, const char *uid, bool subkey, const char *passphrase,
                   pgp_buffer *public_key, pgp_buffer *secret_key) {
     uint8_t body[51], check_pub[32], check_fp[20], sub_secret[32]={0}, sub_pub[32], sub_body[56], sub_mpi[32]={0};
+    uint32_t created = 0;
     size_t uid_len=strlen(uid);
     public_key->len=secret_key->len=0;
     if (!uid_len || uid_len > 1024 || (passphrase && !*passphrase)) return -1;
@@ -128,7 +129,6 @@ int pgp_build_key(const gv_candidate *c, const char *uid, bool subkey, const cha
         packet(public_key,13,(const uint8_t*)uid,uid_len) || packet(secret_key,13,(const uint8_t*)uid,uid_len) ||
         append(public_key,certification.data,certification.len) || append(secret_key,certification.data,certification.len)) goto fail;
     if (!subkey) return 0;
-    uint32_t created;
     if (platform_random(sub_secret,32) || now32(&created) || created < c->created) goto fail;
     sub_secret[0]&=248; sub_secret[31]&=127; sub_secret[31]|=64;
     if (crypto_x25519_public(sub_secret,sub_pub)) goto fail;
@@ -267,12 +267,13 @@ static int public_length(const uint8_t *p,size_t n,size_t *len) {
 }
 int pgp_read_public(const char *path,pgp_buffer *out,uint8_t fp[20]) {
     char input[32768];pgp_buffer binary={.len=0};int rc=-1;
+    size_t pos=0;unsigned primaries=0;
     FILE *f=fopen(path,"rb");if(!f)return -1;
     size_t n=fread(input,1,sizeof(input),f);int bad=ferror(f)||n==sizeof(input);fclose(f);
     if(bad||!n)goto done;
     if(n>=10&&!memcmp(input,"-----BEGIN",10)){if(dearmor(input,n,&binary))goto done;}
     else{if(n>sizeof(binary.data))goto done;memcpy(binary.data,input,n);binary.len=n;}
-    out->len=0;size_t pos=0;unsigned primaries=0;
+    out->len=0;
     while(pos<binary.len) {
         unsigned tag;size_t h,b;
         if(packet_header(binary.data+pos,binary.len-pos,&tag,&h,&b))goto done;
