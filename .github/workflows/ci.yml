@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install OpenSSL and libsodium
-        run: & "$env:VCPKG_ROOT\vcpkg.exe" install openssl:x64-windows libsodium:x64-windows
+        run: '& "$env:VCPKG_ROOT\vcpkg.exe" install openssl:x64-windows libsodium:x64-windows'
       - name: Configure
         run: cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
       - name: Build
