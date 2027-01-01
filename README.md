@@ -35,8 +35,19 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-每次推送后，Actions 运行页的 Artifacts 里可以下载成品：
-`gpg-vanity-linux-x64`、`gpg-vanity-linux-arm64`、`gpg-vanity-macos-arm64`、`gpg-vanity-windows-x64`。
+在 [Actions](https://github.com/linmontfurry/gpg-vanity/actions/workflows/ci.yml) 打开一次成功的运行，到 **Artifacts** 下载对应平台的成品。Linux 在 Ubuntu 24.04 上构建，发布包包含 OpenSSL 和 libsodium 运行库，生成和验证密钥还需要系统提供 `gpg`。
+
+Linux 上先运行 `uname -m`。输出 `x86_64` 时选 `gpg-vanity-linux-x64`，输出 `aarch64` 时选 `gpg-vanity-linux-arm64`。浏览器下载后先解开 GitHub 的 ZIP，再解开里面的 tar.gz；保留可执行文件旁的 `lib/` 目录。
+
+```sh
+# 从仓库目录用已登录的 GitHub CLI 下载，ARM64 用户将 x64 改为 arm64
+pkg=gpg-vanity-linux-x64
+gh run download RUN_ID -n "$pkg" -D downloads
+tar -xzf "downloads/$pkg.tar.gz" -C downloads
+"downloads/$pkg/gpg-vanity" --version
+```
+
+macOS 和 Windows 的 artifact 名称分别是 `gpg-vanity-macos-arm64` 和 `gpg-vanity-windows-x64`。
 
 `-DGV_NATIVE=ON` enables `-mcpu=apple-m2` on Apple ARM64, or `-march=native`
 on Linux. Use this only for binaries intended for the build machine. Release

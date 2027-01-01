@@ -8,6 +8,8 @@ jobs:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
         compiler: [gcc, clang]
     runs-on: ${{ matrix.os }}
+    env:
+      PACKAGE: gpg-vanity-linux-${{ matrix.os == 'ubuntu-24.04-arm' && 'arm64' || 'x64' }}
     steps:
       - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y cmake libssl-dev libsodium-dev gnupg git clang
@@ -19,23 +21,43 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get install -y patchelf
-          mkdir -p dist/lib
-          cp build/gpg-vanity dist/gpg-vanity
-          chmod +x dist/gpg-vanity
-          ldd dist/gpg-vanity | awk '/=> \// {print $3}' | while read -r lib; do
+          bundle="$RUNNER_TEMP/$PACKAGE"
+          mkdir -p "$bundle/lib" "$bundle/licenses" dist
+          install -m 0755 build/gpg-vanity "$bundle/gpg-vanity"
+          install -m 0644 LICENSE "$bundle/licenses/gpg-vanity"
+          install -m 0644 /usr/share/doc/libssl3t64/copyright "$bundle/licenses/openssl"
+          install -m 0644 /usr/share/doc/libsodium23/copyright "$bundle/licenses/libsodium"
+          ldd build/gpg-vanity | awk '/=> \// {print $3}' | while read -r lib; do
             base=$(basename "$lib")
             case "$base" in
               libc.so*|libm.so*|libpthread.so*|libdl.so*|librt.so*|ld-linux*) continue ;;
             esac
-            cp -a "$lib" "dist/lib/$base"
-            patchelf --set-rpath '$ORIGIN' "dist/lib/$base"
+            # Keep the loader's SONAME as the filename, but copy the link target.
+            install -m 0644 "$lib" "$bundle/lib/$base"
+            patchelf --set-rpath '$ORIGIN' "$bundle/lib/$base"
           done
-          patchelf --set-rpath '$ORIGIN/lib' dist/gpg-vanity
+          patchelf --set-rpath '$ORIGIN/lib' "$bundle/gpg-vanity"
+          tar -czf "dist/$PACKAGE.tar.gz" -C "$RUNNER_TEMP" "$PACKAGE"
+      - name: Run the extracted Linux binary
+        if: matrix.compiler == 'gcc'
+        run: |
+          set -euo pipefail
+          check=$(mktemp -d)
+          tar -xzf "dist/$PACKAGE.tar.gz" -C "$check"
+          cd "$check/$PACKAGE"
+          unset LD_LIBRARY_PATH
+          ldd ./gpg-vanity > "$check/linked"
+          for lib in lib/*.so*; do
+            resolved=$(awk -v soname="${lib##*/}" '$1 == soname {print $3}' "$check/linked")
+            test "$resolved" -ef "$lib"
+          done
+          ./gpg-vanity --version
       - uses: actions/upload-artifact@v4
         if: matrix.compiler == 'gcc'
         with:
-          name: gpg-vanity-linux-${{ matrix.os == 'ubuntu-24.04-arm' && 'arm64' || 'x64' }}
-          path: dist/
+          name: ${{ env.PACKAGE }}
+          path: dist/${{ env.PACKAGE }}.tar.gz
+          if-no-files-found: error
   windows:
     runs-on: windows-latest
     steps:
@@ -81,23 +103,9 @@ jobs:
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
       - name: Package macOS binary
-        run: |
-          set -euo pipefail
-          mkdir -p dist/lib
-          cp build/gpg-vanity dist/gpg-vanity
-          chmod +x dist/gpg-vanity
-          otool -L dist/gpg-vanity | awk 'NR>1 {print $1}' | while read -r lib; do
-            case "$lib" in
-              /usr/lib/*|/System/*|@*) continue ;;
-            esac
-            if [ -f "$lib" ]; then
-              base=$(basename "$lib")
-              cp -a "$lib" "dist/lib/$base"
-              install_name_tool -change "$lib" "@executable_path/lib/$base" dist/gpg-vanity
-            fi
-          done
-          install_name_tool -add_rpath @executable_path/lib dist/gpg-vanity
+        run: bash .github/scripts/package-macos.sh build/gpg-vanity dist/gpg-vanity-macos-arm64.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: gpg-vanity-macos-arm64
-          path: dist/
+          path: dist/gpg-vanity-macos-arm64.tar.gz
+          if-no-files-found: error
