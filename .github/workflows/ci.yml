@@ -14,6 +14,28 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=${{ matrix.compiler }}
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Package Linux binary
+        if: matrix.compiler == 'gcc'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y patchelf
+          mkdir -p dist/lib
+          cp build/gpg-vanity dist/gpg-vanity
+          chmod +x dist/gpg-vanity
+          ldd dist/gpg-vanity | awk '/=> \// {print $3}' | while read -r lib; do
+            base=$(basename "$lib")
+            case "$base" in
+              libc.so*|libm.so*|libpthread.so*|libdl.so*|librt.so*|ld-linux*) continue ;;
+            esac
+            cp -a "$lib" "dist/lib/$base"
+            patchelf --set-rpath '$ORIGIN' "dist/lib/$base"
+          done
+          patchelf --set-rpath '$ORIGIN/lib' dist/gpg-vanity
+      - uses: actions/upload-artifact@v4
+        if: matrix.compiler == 'gcc'
+        with:
+          name: gpg-vanity-linux-${{ matrix.os == 'ubuntu-24.04-arm' && 'arm64' || 'x64' }}
+          path: dist/
   windows:
     runs-on: windows-latest
     steps:
@@ -38,6 +60,18 @@ jobs:
         run: cmake --build build --config Release --parallel
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package Windows binary
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item build\Release\gpg-vanity.exe dist\
+          Get-ChildItem -Path vcpkg_installed -Recurse -Filter *.dll |
+            Where-Object { $_.FullName -match '\\bin\\' } |
+            Copy-Item -Destination dist\
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpg-vanity-windows-x64
+          path: dist/
   macos:
     runs-on: macos-15
     steps:
@@ -46,3 +80,24 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)"
       - run: cmake --build build --parallel
       - run: ctest --test-dir build --output-on-failure
+      - name: Package macOS binary
+        run: |
+          set -euo pipefail
+          mkdir -p dist/lib
+          cp build/gpg-vanity dist/gpg-vanity
+          chmod +x dist/gpg-vanity
+          otool -L dist/gpg-vanity | awk 'NR>1 {print $1}' | while read -r lib; do
+            case "$lib" in
+              /usr/lib/*|/System/*|@*) continue ;;
+            esac
+            if [ -f "$lib" ]; then
+              base=$(basename "$lib")
+              cp -a "$lib" "dist/lib/$base"
+              install_name_tool -change "$lib" "@executable_path/lib/$base" dist/gpg-vanity
+            fi
+          done
+          install_name_tool -add_rpath @executable_path/lib dist/gpg-vanity
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpg-vanity-macos-arm64
+          path: dist/

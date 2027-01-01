@@ -35,6 +35,9 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
+每次推送后，Actions 运行页的 Artifacts 里可以下载成品：
+`gpg-vanity-linux-x64`、`gpg-vanity-linux-arm64`、`gpg-vanity-macos-arm64`、`gpg-vanity-windows-x64`。
+
 `-DGV_NATIVE=ON` enables `-mcpu=apple-m2` on Apple ARM64, or `-march=native`
 on Linux. Use this only for binaries intended for the build machine. Release
 always enables `-O3` and link-time optimization when the toolchain supports it.
